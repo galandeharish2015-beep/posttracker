@@ -19,7 +19,18 @@ nav button{flex:1;border:0;border-radius:0;background:none;padding:14px 4px;colo
 .center{min-height:80vh;display:grid;place-content:center;text-align:center;gap:12px;padding:20px}#toast{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:8px 14px;border-radius:10px;display:none;max-width:90vw}
 
 :root{--bg:#f5f6fa;--ink:#20243a;--mut:#687187;--g:#5548d9;--gl:#eeecff;--ln:#e1e4ee;--surface:#fff}html.dark{color-scheme:dark;--bg:#111322;--ink:#eef0fa;--mut:#a4adc3;--g:#a49aff;--gl:#292548;--ln:#34384c;--surface:#1c2032;--red:#ff9b9b}body{font-family:Inter,system-ui,sans-serif}.card,button,input,select,textarea,nav,dialog{background:var(--surface);color:var(--ink)}button.p,.acts button:first-child,.chips .on{background:#5548d9;color:white}h1{letter-spacing:-1px}h2{font-size:25px;letter-spacing:-.7px;margin-bottom:12px}.card{padding:20px;border-radius:18px;box-shadow:0 3px 14px #17204406}.grid{gap:16px}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:18px 0}.stats b{display:block;font-size:30px;letter-spacing:-1px}.stats .card{margin:0}.bar{height:7px;background:var(--ln);border-radius:8px;overflow:hidden}.bar i{display:block;height:100%;background:#6558db}.cal button{min-height:75px}.cal .sel{background:var(--gl)}.acts[hidden]{display:none}button:hover{filter:brightness(.96)}button:focus-visible,input:focus-visible{outline:2px solid #8479ff;outline-offset:2px}nav{z-index:5;overflow:auto}nav button{white-space:nowrap}header{gap:12px}#toast{z-index:20;background:#24243b;color:white} .center{max-width:540px;margin:auto}.row{align-items:center}.sub{margin:8px 0 18px}.tag{font-size:12px;color:var(--mut)}@media(min-width:900px){body{padding-left:230px}nav{top:0;bottom:0;right:auto;width:230px;flex-direction:column;padding:100px 16px 20px;border-right:1px solid var(--ln);border-top:0;gap:8px}nav:before{content:'posttracker.';position:absolute;top:30px;left:24px;font-size:25px;font-weight:800;color:var(--g)}nav button{flex:0;text-align:left;border-radius:10px;padding:14px}nav .on{background:var(--gl);box-shadow:none}main,header{max-width:1250px;padding:24px 32px}main{padding-bottom:40px}#toast{bottom:25px}}@media(max-width:650px){.stats{grid-template-columns:repeat(2,1fr)}.card{padding:14px}nav button{font-size:12px;min-width:76px}.cal button{min-height:48px}main{padding-bottom:110px}}@media(prefers-reduced-motion:no-preference){button{transition:background .15s,filter .15s}}
-</style></head><body><div id="app"></div><div id="toast"></div><dialog id="dlg"></dialog>
+</style><link rel="manifest" href="./manifest.json">
+<meta name="theme-color" content="#5548D9">
+<link rel="apple-touch-icon" href="./icon-192.png">
+
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js')
+      .catch(console.error);
+  });
+}
+</script></head><body><div id="app"></div><div id="toast"></div><dialog id="dlg"></dialog>
 <script type="module">
 import {auth,db,configured,FB} from './firebase-config.js';
 const A=await import(FB+'/firebase-auth.js'),F=await import(FB+'/firebase-firestore.js');
