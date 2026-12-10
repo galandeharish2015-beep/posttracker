@@ -1,0 +1,25 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PostTracker Super Admin</title>
+<style>
+:root{--bg:#F2F4F1;--ink:#16211C;--mut:#66726C;--g:#0F4C3A;--ln:#DDE3DE;--red:#B42318}*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}main{max-width:1000px;margin:auto;padding:14px}
+h1,h2,h3,p{margin:0}h1{color:var(--g)}.mut{color:var(--mut)}.sm{font-size:13px}.card{background:#fff;border:1px solid var(--ln);border-radius:14px;padding:14px;margin:10px 0}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.stats b{font-size:26px;display:block}
+button{border:1px solid var(--ln);background:#fff;border-radius:10px;padding:8px 12px;font:inherit;font-weight:600;cursor:pointer}.p{background:var(--g);color:#fff;border-color:var(--g)}.d{color:var(--red)}
+.u{border-top:1px solid var(--ln);padding:10px 0}.acts{display:flex;gap:6px;flex-wrap:wrap}.x{background:#FEE2E2;color:#991B1B;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:700}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:6px;border-bottom:1px solid var(--ln)}.ov{overflow-x:auto}.center{min-height:70vh;display:grid;place-content:center;text-align:center;gap:12px}
+</style></head><body><main id="app"></main>
+<script type="module">
+import {auth,db,configured,FB,SUPER_ADMINS} from '../firebase-config.js';
+const A=await import(FB+'/firebase-auth.js'),F=await import(FB+'/firebase-firestore.js');
+const {collection,doc,onSnapshot,getDocs,updateDoc,deleteDoc,writeBatch}=F,app=document.getElementById('app');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let users=[]; const dt=t=>t?new Date(t).toLocaleString('en-GB'):'—';
+const sh=h=>app.innerHTML=h;
+function gate(m){sh(`<div class="center"><h1>PostTracker Admin</h1><p class="mut">Registered accounts only</p>${configured?'<button class="p" data-a="in">Sign in with Google</button>':'<p>Firebase setup required.</p>'}${m?`<p>${esc(m)}</p>`:''}</div>`)}
+function paint(){sh(`<div class="row"><h1>Registered users</h1><button data-a="out">Sign out</button></div><div class="card"><h2>${users.length}</h2><p class="mut">Total registered accounts</p></div><div class="card ov"><table><thead><tr><th>Name</th><th>Google email</th><th>First login</th><th>Last login</th></tr></thead><tbody>${users.map(u=>`<tr><td>${esc(u.name)}</td><td>${esc(u.email)}</td><td>${dt(u.firstLogin)}</td><td>${dt(u.lastLogin)}</td></tr>`).join('')||'<tr><td colspan="4">No registered users yet.</td></tr>'}</tbody></table></div><p class="mut sm">Private client and posting data is not accessible here.</p>`)}
+document.addEventListener('click',async e=>{const a=e.target.closest('[data-a]')?.dataset.a;try{if(a==='in')await A.signInWithPopup(auth,new A.GoogleAuthProvider());if(a==='out')await A.signOut(auth)}catch(x){gate(x.message)}});
+let un=null;A.onAuthStateChanged(auth,u=>{un&&un();un=null;if(!u)return gate();
+ if(!SUPER_ADMINS.map(s=>s.toLowerCase()).includes((u.email||'').toLowerCase())){sh(`<div class="center"><h2>Not authorised</h2><p class="mut">${esc(u.email)} is not a super admin.</p><div><button data-a="out">Sign out</button></div></div>`);return}
+ un=onSnapshot(collection(db,'users'),s=>{users=s.docs.map(d=>({id:d.id,...d.data()}));paint()},e=>sh(`<div class="center"><p class="d">Cannot read users: ${esc(e.message)}<br>Check firestore.rules has your super admin email.</p></div>`))});
+gate();
+</script></body></html>
