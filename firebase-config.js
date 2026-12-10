@@ -1,19 +1,14 @@
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {initializeFirestore} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-
-const firebaseConfig = {
-  apiKey: "AIzaSyDF3F-Qls1OCfEQ1TQTs1RjqlwZLKHYvfw",
-  authDomain: "posttracker-6897a.firebaseapp.com",
-  projectId: "posttracker-6897a",
-  storageBucket: "posttracker-6897a.firebasestorage.app",
-  messagingSenderId: "230073349323",
-  appId: "1:230073349323:web:e7593df7e9fa93ea6ad74e"
-};
-
-export const SUPER_ADMINS = ["galandeharish2015@gmail.com"];
-export const configured = true;
-const app = initializeApp(firebaseConfig);
-export const auth = getAuth(app);
-export const db = initializeFirestore(app,{});
-export const FB = "https://www.gstatic.com/firebasejs/10.12.2";
+import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+// 1) Paste your Firebase web-app config here (see SETUP.md)
+const firebaseConfig={apiKey:"PASTE_API_KEY",authDomain:"PASTE_PROJECT.firebaseapp.com",projectId:"PASTE_PROJECT_ID",appId:"PASTE_APP_ID"};
+// 2) Super admin Gmail(s). Must ALSO be written in firestore.rules
+export const SUPER_ADMINS=["YOUR_EMAIL@gmail.com"];
+export const configured=!firebaseConfig.apiKey.startsWith("PASTE");
+const app=initializeApp(configured?firebaseConfig:{apiKey:"x",projectId:"x",appId:"x"});
+export const auth=getAuth(app);
+// Offline cache: data stays available without internet and syncs when back online
+let _db;try{_db=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})})}catch(e){_db=initializeFirestore(app,{})}
+export const db=_db;
+export const FB="https://www.gstatic.com/firebasejs/10.12.2";

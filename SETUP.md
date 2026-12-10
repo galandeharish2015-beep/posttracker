@@ -1,18 +1,28 @@
-# PostTracker Universal
-No preloaded clients or demo records. Each Google account owns its own clients and posts. Admin can list account profiles only; Firestore rules do not grant admin access to other users' private records. Firebase project owners with console privileges are outside these app-level rules.
+# PostTracker Universal  (V3.1)
+Each Google account owns its own clients, posts and plans. No demo data. The admin page lists account profiles and can disable or enable accounts; Firestore rules do not give admin access to users' private records. Firebase project owners with console access are outside these app-level rules.
 
 ## Deployment
-1. Create a Firebase project and web app; enable Google Authentication and create Firestore in production mode.
-2. Copy the web configuration into firebase-config.js. Replace YOUR_EMAIL@gmail.com in both firebase-config.js and firestore.rules with your admin email.
-3. Publish firestore.rules in Firebase Console or deploy using Firebase CLI.
-4. Host this folder over HTTPS. Add the hosting domain to Firebase Authentication authorized domains.
-5. Open / for users and /admin/ for the admin. Test with two distinct Google accounts before sharing.
+1. Create a Firebase project and a web app; enable Google sign-in (Authentication) and create Firestore in production mode.
+2. Paste the web config into `firebase-config.js`. Replace `YOUR_EMAIL@gmail.com` in **both** `firebase-config.js` and `firestore.rules` with your admin email.
+3. Publish `firestore.rules` (Firebase Console, or `firebase deploy --only firestore:rules`).
+4. Host over HTTPS (`firebase deploy --only hosting`). Add the hosting domain to Authentication -> Authorized domains.
+5. `/` is for users, `/admin/` for the admin. Test with two different Google accounts before sharing.
 
-Existing v2 deployments may contain a disabled field in profile documents; use a fresh Firebase project for a clean launch. Login and live database sync require real Firebase credentials and have not been tested against a deployed project.
+## Install as an app
+- **Android / Chrome / Edge / desktop:** open the site, then Settings -> "Install app" (or browser menu -> Install / Add to Home screen).
+- **iPhone:** Safari -> Share -> Add to Home Screen.
+- **APK:** see `apk/APK-BUILD.md`. Fill `.well-known/assetlinks.json` after generating the APK.
 
-## V3 notes
-- New accounts start with no clients, posts or plans. Existing accounts in the same Firebase project retain their data.
-- Deploy the updated rules before using the planner. The admin web account can list registration profiles only; private subcollections are owner-only. Firebase project owners and privileged server credentials are outside these rules.
-- Notifications are in-app due/overdue reminders, not background push or email. Festival calendar includes fixed-date occasions; movable festivals can be added manually in Planner.
-- Monthly targets count logged posts by format and local calendar month. One record per client, date and format. Publishing is manual, not a social-network integration.
-- Test with two Google accounts and the admin account before public launch. Verify cross-account reads are denied, login, plan creation, pause/resume, and synchronization.
+## What's new in V3.1
+- Fixed: Reel and Story were always shown Overdue for clients with no Reel/Story target, which inflated Overdue counts, Today and Alerts. Reel/Story are tracked only when a monthly target > 0 is set. Post is always tracked.
+- Admin can Disable/Enable an account. Rules enforce it server-side (disabled users cannot read or write their data) and users cannot change their own flag. **Republish the new firestore.rules.** Note that rules now read the profile doc to check `disabled`, which adds one Firestore read per request.
+- Offline support: Firestore offline cache plus service worker (app opens without internet; changes sync when back online).
+- PWA: manifest, icons, service worker, install button, alerts badge (also on the app icon where supported).
+- Festival calendar: upcoming fixed-date days (this + next year) plus 2027 movable festivals (Holi, Diwali, Ganesh Chaturthi, Eid etc.). Movable dates are indicative; edit the `MOVABLE` list in `index.html` for later years.
+- Also: unused admin imports removed; `.well-known` is now served by hosting.
+
+## Behaviour notes
+- Notifications are in-app due/overdue reminders, not background push or email.
+- Monthly targets count logged posts by format and calendar month. One record per client, date and format. Publishing is manual; there is no social network integration.
+- Upgrading from V2/V3: profiles with a `disabled` field now work. Existing data in the same Firebase project is kept.
+- Login and live sync need real Firebase credentials and have not been tested against a deployed project; check cross-account read denial, login, plan creation, pause/resume, disable/enable and sync before launch.

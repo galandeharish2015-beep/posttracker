@@ -1,0 +1,18 @@
+{
+ "packageId": "com.yourname.posttracker",
+ "host": "YOUR-PROJECT.web.app",
+ "name": "PostTracker",
+ "launcherName": "PostTracker",
+ "display": "standalone",
+ "themeColor": "#5548d9",
+ "navigationColor": "#5548d9",
+ "backgroundColor": "#f5f6fa",
+ "startUrl": "/",
+ "iconUrl": "https://YOUR-PROJECT.web.app/icons/icon-512.png",
+ "maskableIconUrl": "https://YOUR-PROJECT.web.app/icons/icon-maskable-512.png",
+ "webManifestUrl": "https://YOUR-PROJECT.web.app/manifest.json",
+ "enableNotifications": false,
+ "fallbackType": "customtabs",
+ "appVersion": "3.1.0",
+ "appVersionCode": 1
+}
