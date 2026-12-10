@@ -1,12 +1,58 @@
 {
- "hosting": {
-  "public": ".",
-  "ignore": ["firebase.json", "**/node_modules/**", "SETUP.md", "firestore.rules", "apk/**"],
-  "headers": [
-   {"source": "/sw.js", "headers": [{"key": "Cache-Control", "value": "no-cache"}]},
-   {"source": "/manifest.json", "headers": [{"key": "Content-Type", "value": "application/manifest+json"}]},
-   {"source": "/.well-known/assetlinks.json", "headers": [{"key": "Content-Type", "value": "application/json"}]}
-  ]
- },
- "firestore": {"rules": "firestore.rules"}
+  "hosting": {
+    "public": ".",
+    "ignore": [
+      "firebase.json",
+      "**/node_modules/**",
+      "SETUP.md",
+      "firestore.rules",
+      "apk/**",
+      "android/**",
+      "README.md",
+      "**/*.jks",
+      "**/*.keystore",
+      "**/*.apk",
+      "**/*.aab",
+      "dist/**",
+      "_site/**",
+      ".github/**",
+      ".git/**",
+      ".gitignore",
+      ".firebase/**",
+      ".nojekyll",
+      ".firebaserc"
+    ],
+    "headers": [
+      {
+        "source": "/sw.js",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
+      },
+      {
+        "source": "/manifest.json",
+        "headers": [
+          {
+            "key": "Content-Type",
+            "value": "application/manifest+json"
+          }
+        ]
+      },
+      {
+        "source": "/.well-known/assetlinks.json",
+        "headers": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      }
+    ]
+  },
+  "firestore": {
+    "rules": "firestore.rules"
+  }
 }
