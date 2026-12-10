@@ -11,10 +11,7 @@ const firebaseConfig = {
   appId: "1:230073349323:web:e7593df7e9fa93ea6ad74e"
 };
 
-export const SUPER_ADMINS = [
-  "galandeharish2015@gmail.com"
-];
-
+export const SUPER_ADMINS = ["galandeharish2015@gmail.com"];
 export const configured = true;
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
