@@ -1,29 +1,41 @@
-plugins { id 'com.android.application' }
-def url = (System.getenv('APP_URL') ?: 'https://example.invalid').replaceAll('/+$','')
+plugins {
+    id 'com.android.application'
+}
+
+def url = (System.getenv('APP_URL') ?: 'https://posttracker-6897a.web.app').replaceAll('/+$', '')
+
 android {
     namespace 'com.posttracker.launcher'
     compileSdk 35
+
     defaultConfig {
         applicationId 'com.posttracker.app'
         minSdk 23
         targetSdk 35
-        versionCode 31
-        versionName '3.1'
+        versionCode 33
+        versionName '3.3'
     }
+
     flavorDimensions += 'role'
+
     productFlavors {
         client {
             dimension 'role'
+
             resValue 'string', 'app_name', 'PostTracker'
             resValue 'string', 'app_url', url + '/'
         }
+
         admin {
             dimension 'role'
+
             applicationIdSuffix '.admin'
+
             resValue 'string', 'app_name', 'PostTracker Admin'
             resValue 'string', 'app_url', url + '/admin/'
         }
     }
+
     signingConfigs {
         if (System.getenv('KEYSTORE_PATH')) {
             release {
@@ -34,12 +46,24 @@ android {
             }
         }
     }
+
     buildTypes {
         release {
-            if (System.getenv('KEYSTORE_PATH')) signingConfig signingConfigs.release
+            if (System.getenv('KEYSTORE_PATH')) {
+                signingConfig signingConfigs.release
+            }
+
             minifyEnabled false
         }
     }
-    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
 }
-dependencies { implementation 'androidx.browser:browser:1.8.0' }
+
+dependencies {
+    implementation 'androidx.browser:browser:1.8.0'
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+}
