@@ -12,6 +12,32 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:6px;bord
 <script type="module">
 import {auth,db,configured,FB,SUPER_ADMINS} from '../firebase-config.js';
 const A=await import(FB+'/firebase-auth.js'),F=await import(FB+'/firebase-firestore.js');
+// Native Android bridge (origin- and main-frame-restricted on Android).
+const nativeMode = navigator.userAgent.includes('PostTrackerNative/');
+let nativePending = false;
+function nativeRequest(action, payload={}) {
+  const bridge=window.PostTrackerNative;
+  if(!bridge || typeof bridge.postMessage!=='function') return Promise.reject(new Error('Update Android System WebView and reopen PostTracker.'));
+  if(nativePending) return Promise.reject(new Error('Another action is in progress.'));
+  nativePending=true;
+  return new Promise((resolve,reject)=>{
+    const id=crypto.randomUUID();
+    const finish=()=>{clearTimeout(timer);bridge.onmessage=null;nativePending=false};
+    const timer=setTimeout(()=>{finish();reject(new Error('Request timed out. Try again.'))},180000);
+    bridge.onmessage=e=>{let r;try{r=JSON.parse(e.data)}catch(_){return}if(r.id!==id)return;finish();r.error?reject(new Error(r.error)):resolve(r)};
+    try{bridge.postMessage(JSON.stringify({id,action,...payload}))}catch(e){finish();reject(e)}
+  });
+}
+async function googleLogin(){
+  if(nativeMode){
+    const {idToken}=await nativeRequest('googleSignIn');
+    if(!idToken)throw new Error('Google did not return a credential.');
+    return A.signInWithCredential(auth,A.GoogleAuthProvider.credential(idToken));
+  }
+  const provider=new A.GoogleAuthProvider();provider.setCustomParameters({prompt:'select_account'});
+  return A.signInWithPopup(auth,provider);
+}
+
 const {collection,doc,onSnapshot,updateDoc}=F,app=document.getElementById('app');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let users=[],me='',message='',busy=false,epoch=0; const dt=t=>t?new Date(t).toLocaleString('en-GB'):'—';
@@ -20,7 +46,7 @@ function gate(m=message){sh(`<div class="center"><h1>PostTracker Admin</h1><p cl
 function paint(){sh(`<div class="row"><h1>Registered users</h1><button data-a="out">Sign out</button></div><div class="card stats"><div><b>${users.length}</b><span class="mut">Registered</span></div><div><b>${users.filter(u=>!u.disabled).length}</b><span class="mut">Active</span></div><div><b>${users.filter(u=>u.disabled).length}</b><span class="mut">Disabled</span></div></div><div class="card ov"><table><thead><tr><th>Name</th><th>Google email</th><th>First login</th><th>Last login</th><th>Status</th><th></th></tr></thead><tbody>${users.map(u=>`<tr><td>${esc(u.name)}</td><td>${esc(u.email)}</td><td>${dt(u.firstLogin)}</td><td>${dt(u.lastLogin)}</td><td>${u.disabled?'<span class="x">Disabled</span>':'Active'}</td><td>${(u.email||'').toLowerCase()===me?'<span class="mut sm">You</span>':`<button class="${u.disabled?'p':'d'}" data-a="tog" data-id="${esc(u.id)}" data-v="${u.disabled?'0':'1'}">${u.disabled?'Enable':'Disable'}</button>`}</td></tr>`).join('')||'<tr><td colspan="6">No registered users yet.</td></tr>'}</tbody></table></div><p class="mut sm">Private client and posting data is not accessible here.</p>`)}
 async function exitAdmin(m=''){message=m;++epoch;if(un)un();un=null;users=[];me='';gate();try{await A.signOut(auth)}catch(_){}}
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-a]'),a=b?.dataset.a;try{
- if(a==='in'){if(busy)return;busy=true;message='';b.disabled=true;try{const provider=new A.GoogleAuthProvider();provider.setCustomParameters({prompt:'select_account'});await A.signInWithPopup(auth,provider)}finally{busy=false;if(b.isConnected)b.disabled=false}}
+ if(a==='in'){if(busy)return;busy=true;message='';b.disabled=true;try{await googleLogin()}finally{busy=false;if(b.isConnected)b.disabled=false}}
  if(a==='out')await exitAdmin();
  if(a==='tog'&&auth.currentUser&&me){const on=b.dataset.v==='1';if(on&&!confirm('Disable this account?'))return;await updateDoc(doc(db,'users',b.dataset.id),{disabled:on})}
  }catch(x){if(a==='tog')alert('Unable to update account: '+x.message);else{message=x.message;gate()}}});
@@ -31,5 +57,5 @@ let un=null;A.onAuthStateChanged(auth,u=>{const attempt=++epoch;if(un)un();un=nu
 });
 window.addEventListener('offline',()=>{if(auth.currentUser)void exitAdmin('Connection lost. Sign in again when online.')});
 gate();
-if('serviceWorker' in navigator&&location.protocol==='https:'){const reg=()=>navigator.serviceWorker.register('../sw.js',{scope:'../'}).catch(()=>{});document.readyState==='complete'?reg():addEventListener('load',reg)};
+if(!nativeMode&&'serviceWorker' in navigator&&location.protocol==='https:'){const reg=()=>navigator.serviceWorker.register('../sw.js',{scope:'../'}).catch(()=>{});document.readyState==='complete'?reg():addEventListener('load',reg)};
 </script></body></html>

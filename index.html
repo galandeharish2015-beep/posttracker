@@ -24,6 +24,32 @@ nav button{flex:1;border:0;border-radius:0;background:none;padding:14px 4px;colo
 <script type="module">
 import {auth,db,configured,FB} from './firebase-config.js';
 const A=await import(FB+'/firebase-auth.js'),F=await import(FB+'/firebase-firestore.js');
+// Native Android bridge (origin- and main-frame-restricted on Android).
+const nativeMode = navigator.userAgent.includes('PostTrackerNative/');
+let nativePending = false;
+function nativeRequest(action, payload={}) {
+  const bridge=window.PostTrackerNative;
+  if(!bridge || typeof bridge.postMessage!=='function') return Promise.reject(new Error('Update Android System WebView and reopen PostTracker.'));
+  if(nativePending) return Promise.reject(new Error('Another action is in progress.'));
+  nativePending=true;
+  return new Promise((resolve,reject)=>{
+    const id=crypto.randomUUID();
+    const finish=()=>{clearTimeout(timer);bridge.onmessage=null;nativePending=false};
+    const timer=setTimeout(()=>{finish();reject(new Error('Request timed out. Try again.'))},180000);
+    bridge.onmessage=e=>{let r;try{r=JSON.parse(e.data)}catch(_){return}if(r.id!==id)return;finish();r.error?reject(new Error(r.error)):resolve(r)};
+    try{bridge.postMessage(JSON.stringify({id,action,...payload}))}catch(e){finish();reject(e)}
+  });
+}
+async function googleLogin(){
+  if(nativeMode){
+    const {idToken}=await nativeRequest('googleSignIn');
+    if(!idToken)throw new Error('Google did not return a credential.');
+    return A.signInWithCredential(auth,A.GoogleAuthProvider.credential(idToken));
+  }
+  const provider=new A.GoogleAuthProvider();provider.setCustomParameters({prompt:'select_account'});
+  return A.signInWithPopup(auth,provider);
+}
+
 const {doc,setDoc,updateDoc,collection,onSnapshot,writeBatch,deleteDoc,runTransaction}=F;
 const $=s=>document.querySelector(s),app=$('#app'),dlg=$('#dlg');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -99,7 +125,7 @@ function form(id){const c=id?clients.find(x=>x.id===id):{name:'',platform:'Insta
  <label>Schedule starts<input type="date" name="start" required value="${esc(c.start||T())}"></label><h3 style="margin-top:14px">Monthly targets & frequency</h3>${types.map(t=>`<div class="row"><label style="flex:1">${t} target<input type="number" min="0" max="999" name="target${t}" value="${c.targets?.[t]||0}"></label>${t==='Post'?'':`<label style="flex:1">Every N days<input type="number" min="1" max="365" name="interval${t}" value="${c.intervals?.[t]||c.days||1}"></label>`}</div>`).join('')}<label>Notes<textarea name="t" rows="2">${esc(c.notes||'')}</textarea></label>
  <div class="acts"><button class="p" type="submit">Save client</button><button type="button" data-a="close">Cancel</button>${id?'<button type="button" class="d" data-a="delc">Delete</button>':''}</div></form>`;dlg.showModal();
  $('#ff').onchange=e=>{$('#cd').hidden=e.target.value!=='c';$('#wd').hidden=e.target.value!=='w'}}
-async function exportData(){const b=new Blob([JSON.stringify({exportedAt:new Date().toISOString(),email:user.email,clients,posts,plans},null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='posttracker-export.json';a.click()}
+async function exportData(){if(!user)return;const data=JSON.stringify({exportedAt:new Date().toISOString(),email:user.email,clients,posts,plans},null,2);if(nativeMode){try{const r=await nativeRequest('exportData',{data});toast(r.ok)}catch(e){toast(e.message)}return}const b=new Blob([data],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='posttracker-export.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 document.addEventListener('submit',async e=>{if(e.target.id==='pf'){e.preventDefault();const f=Object.fromEntries(new FormData(e.target)),id=e.target.dataset.id;if(f.status==='Published'&&f.date>T())return toast('Published date cannot be in the future');try{await setDoc(id?ref('plans',id):doc(col('plans')),f);if(f.status==='Published'&&f.date<=T())await mark(f.clientId,f.type,f.date);dlg.close();toast('Plan saved')}catch(x){toast(x.message)}return}if(e.target.id!=='cf')return;e.preventDefault();const f=new FormData(e.target),fv=f.get('f'),id=e.target.dataset.id;
  const data={name:f.get('n').trim(),platform:f.get('p'),mode:fv==='w'?'weekdays':'days',days:fv==='c'?Math.max(1,+f.get('d')||1):fv==='w'?1:+fv,weekdays:f.getAll('w').map(Number),notes:f.get('t').trim(),deleted:false,start:f.get('start'),targets:Object.fromEntries(types.map(t=>[t,+f.get('target'+t)||0])),intervals:{Reel:+f.get('intervalReel')||1,Story:+f.get('intervalStory')||1}};
  if(data.mode==='weekdays'&&!data.weekdays.length)return toast('Pick at least one weekday.');
@@ -109,7 +135,7 @@ document.addEventListener('change',e=>{if(e.target.id==='cc'){calC=e.target.valu
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,id=b.dataset.id;
  try{if(a==='in'){
  if(signingIn)return; signingIn=true; loginMessage=''; b.disabled=true;
- try{const provider=new A.GoogleAuthProvider();provider.setCustomParameters({prompt:'select_account'});await A.signInWithPopup(auth,provider)}
+ try{await googleLogin()}
  catch(x){loginMessage=x.code==='auth/popup-closed-by-user'?'Sign-in cancelled.':'Sign-in failed: '+(x.code||x.message);login()}
  finally{signingIn=false;if(b.isConnected)b.disabled=false}
  }
@@ -168,7 +194,7 @@ A.onAuthStateChanged(auth,async u=>{
  }catch(x){if(current())await lockSession(x.message||'Unable to verify login. Sign in again.')}
 });
 window.addEventListener('offline',()=>{if(auth.currentUser)void lockSession('Connection lost. Reconnect and sign in again.')});
-window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();ip=e;paint()});
-if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){const reg=()=>navigator.serviceWorker.register('./sw.js').catch(()=>{});document.readyState==='complete'?reg():addEventListener('load',reg)};
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();if(!nativeMode){ip=e;paint()}});
+if(!nativeMode&&'serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){const reg=()=>navigator.serviceWorker.register('./sw.js').catch(()=>{});document.readyState==='complete'?reg():addEventListener('load',reg)};
 setInterval(()=>{if(lastDay!==T()){lastDay=T();day=T();render()}},60000);render();
 </script></body></html>
