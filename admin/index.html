@@ -7,20 +7,29 @@ h1,h2,h3,p{margin:0}h1{color:var(--g)}.mut{color:var(--mut)}.sm{font-size:13px}.
 button{border:1px solid var(--ln);background:#fff;border-radius:10px;padding:8px 12px;font:inherit;font-weight:600;cursor:pointer}.p{background:var(--g);color:#fff;border-color:var(--g)}.d{color:var(--red)}
 .u{border-top:1px solid var(--ln);padding:10px 0}.acts{display:flex;gap:6px;flex-wrap:wrap}.x{background:#FEE2E2;color:#991B1B;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:700}
 table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:6px;border-bottom:1px solid var(--ln)}.ov{overflow-x:auto}.center{min-height:70vh;display:grid;place-content:center;text-align:center;gap:12px}
+@media(max-width:650px){h1{font-size:25px}.ov{overflow:visible;padding:0;background:none;border:0}.ov table,.ov tbody,.ov tr,.ov td{display:block;width:100%}.ov thead{display:none}.ov tr{background:#fff;border:1px solid var(--ln);border-radius:14px;padding:12px;margin:10px 0}.ov td{overflow-wrap:anywhere;border:0;padding:5px 0}.ov td:before{display:block;font-size:11px;color:var(--mut);font-weight:600}.ov td:nth-child(1):before{content:'Name'}.ov td:nth-child(2):before{content:'Google email'}.ov td:nth-child(3):before{content:'First login'}.ov td:nth-child(4):before{content:'Last login'}.ov td:nth-child(5):before{content:'Status'}}
 </style></head><body><main id="app"></main>
 <script type="module">
 import {auth,db,configured,FB,SUPER_ADMINS} from '../firebase-config.js';
 const A=await import(FB+'/firebase-auth.js'),F=await import(FB+'/firebase-firestore.js');
 const {collection,doc,onSnapshot,updateDoc}=F,app=document.getElementById('app');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let users=[],me=''; const dt=t=>t?new Date(t).toLocaleString('en-GB'):'—';
+let users=[],me='',message='',busy=false,epoch=0; const dt=t=>t?new Date(t).toLocaleString('en-GB'):'—';
 const sh=h=>app.innerHTML=h;
-function gate(m){sh(`<div class="center"><h1>PostTracker Admin</h1><p class="mut">Registered accounts only</p>${configured?'<button class="p" data-a="in">Sign in with Google</button>':'<p>Firebase setup required.</p>'}${m?`<p>${esc(m)}</p>`:''}</div>`)}
+function gate(m=message){sh(`<div class="center"><h1>PostTracker Admin</h1><p class="mut">Registered accounts only</p>${configured?'<button class="p" data-a="in">Sign in with Google</button>':'<p>Firebase setup required.</p>'}${m?`<p>${esc(m)}</p>`:''}</div>`)}
 function paint(){sh(`<div class="row"><h1>Registered users</h1><button data-a="out">Sign out</button></div><div class="card stats"><div><b>${users.length}</b><span class="mut">Registered</span></div><div><b>${users.filter(u=>!u.disabled).length}</b><span class="mut">Active</span></div><div><b>${users.filter(u=>u.disabled).length}</b><span class="mut">Disabled</span></div></div><div class="card ov"><table><thead><tr><th>Name</th><th>Google email</th><th>First login</th><th>Last login</th><th>Status</th><th></th></tr></thead><tbody>${users.map(u=>`<tr><td>${esc(u.name)}</td><td>${esc(u.email)}</td><td>${dt(u.firstLogin)}</td><td>${dt(u.lastLogin)}</td><td>${u.disabled?'<span class="x">Disabled</span>':'Active'}</td><td>${(u.email||'').toLowerCase()===me?'<span class="mut sm">You</span>':`<button class="${u.disabled?'p':'d'}" data-a="tog" data-id="${esc(u.id)}" data-v="${u.disabled?'0':'1'}">${u.disabled?'Enable':'Disable'}</button>`}</td></tr>`).join('')||'<tr><td colspan="6">No registered users yet.</td></tr>'}</tbody></table></div><p class="mut sm">Private client and posting data is not accessible here.</p>`)}
-document.addEventListener('click',async e=>{const a=e.target.closest('[data-a]')?.dataset.a;try{if(a==='in')await A.signInWithPopup(auth,new A.GoogleAuthProvider());if(a==='out')await A.signOut(auth);if(a==='tog'){const b=e.target.closest('[data-a]'),on=b.dataset.v==='1';if(on&&!confirm('Disable this account? The user will be blocked from the app and their data access.'))return;await updateDoc(doc(db,'users',b.dataset.id),{disabled:on})}}catch(x){gate(x.message)}});
-let un=null;A.onAuthStateChanged(auth,u=>{un&&un();un=null;if(!u)return gate();
- if(!SUPER_ADMINS.map(s=>s.toLowerCase()).includes((u.email||'').toLowerCase())){sh(`<div class="center"><h2>Not authorised</h2><p class="mut">${esc(u.email)} is not a super admin.</p><div><button data-a="out">Sign out</button></div></div>`);return}
- me=(u.email||'').toLowerCase();un=onSnapshot(collection(db,'users'),s=>{users=s.docs.map(d=>({id:d.id,...d.data()}));paint()},e=>sh(`<div class="center"><p class="d">Cannot read users: ${esc(e.message)}<br>Check firestore.rules has your super admin email.</p></div>`))});
+async function exitAdmin(m=''){message=m;++epoch;if(un)un();un=null;users=[];me='';gate();try{await A.signOut(auth)}catch(_){}}
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-a]'),a=b?.dataset.a;try{
+ if(a==='in'){if(busy)return;busy=true;message='';b.disabled=true;try{const provider=new A.GoogleAuthProvider();provider.setCustomParameters({prompt:'select_account'});await A.signInWithPopup(auth,provider)}finally{busy=false;if(b.isConnected)b.disabled=false}}
+ if(a==='out')await exitAdmin();
+ if(a==='tog'&&auth.currentUser&&me){const on=b.dataset.v==='1';if(on&&!confirm('Disable this account?'))return;await updateDoc(doc(db,'users',b.dataset.id),{disabled:on})}
+ }catch(x){if(a==='tog')alert('Unable to update account: '+x.message);else{message=x.message;gate()}}});
+let un=null;A.onAuthStateChanged(auth,u=>{const attempt=++epoch;if(un)un();un=null;users=[];me='';if(!u)return gate();
+ if(!SUPER_ADMINS.includes((u.email||'').toLowerCase())||!u.emailVerified){void exitAdmin('Access denied. Use the authorised administrator account.');return}
+ me=(u.email||'').toLowerCase();sh('<div class="center"><p>Verifying administrator access…</p></div>');
+ un=onSnapshot(collection(db,'users'),{includeMetadataChanges:true},s=>{if(attempt!==epoch||s.metadata.fromCache)return;users=s.docs.map(d=>({id:d.id,...d.data()}));paint()},e=>{if(attempt===epoch)void exitAdmin('Cannot read users: '+e.message)});
+});
+window.addEventListener('offline',()=>{if(auth.currentUser)void exitAdmin('Connection lost. Sign in again when online.')});
 gate();
 if('serviceWorker' in navigator&&location.protocol==='https:'){const reg=()=>navigator.serviceWorker.register('../sw.js',{scope:'../'}).catch(()=>{});document.readyState==='complete'?reg():addEventListener('load',reg)};
 </script></body></html>

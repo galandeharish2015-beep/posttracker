@@ -24,7 +24,7 @@ nav button{flex:1;border:0;border-radius:0;background:none;padding:14px 4px;colo
 <script type="module">
 import {auth,db,configured,FB} from './firebase-config.js';
 const A=await import(FB+'/firebase-auth.js'),F=await import(FB+'/firebase-firestore.js');
-const {doc,setDoc,updateDoc,collection,onSnapshot,writeBatch,deleteDoc,getDoc}=F;
+const {doc,setDoc,updateDoc,collection,onSnapshot,writeBatch,deleteDoc,runTransaction}=F;
 const $=s=>document.querySelector(s),app=$('#app'),dlg=$('#dlg');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -38,7 +38,7 @@ const live=()=>clients.filter(c=>!c.deleted);
 const active=()=>live().filter(c=>!c.paused);
 const types=['Post','Reel','Story'];
 const tr=(c,t)=>t==='Post'||Number(c.targets?.[t]||0)>0; // Reel/Story only tracked when a monthly target is set
-let ip=null;
+let ip=null, loginMessage='', epoch=0, signingIn=false;
 const theme=()=>document.documentElement.classList.toggle('dark',localStorage.getItem('pt-theme')==='dark');theme();
 const freq=c=>c.mode==='weekdays'&&c.weekdays?.length?c.weekdays.map(i=>DN[i]).join(', '):`Every ${c.days||1} day${(c.days||1)>1?'s':''}`;
 function info(c,type='Post'){if(c.paused)return{last:null,next:T(),s:'Paused'};const ps=posts.filter(p=>p.clientId===c.id&&p.type===type&&p.date<=T()).map(p=>p.date).sort(),last=ps.length?ps[ps.length-1]:null,t=T();let next=c.start||t;const interval=c.intervals?.[type]||c.days||1;
@@ -71,7 +71,7 @@ function calv(){const first=new Date(cm.y,cm.m,1).getDay(),dim=new Date(cm.y,cm.
  <div class="card" style="margin-top:12px"><h3>${fmt(day)}</h3>${dp.length?dp.map(p=>`<div class="row" style="padding:6px 0"><span>${esc(p.clientName)} <span class="pill" style="background:${COL[p.type]}22;color:${COL[p.type]}">${p.type}</span></span><button class="d" data-a="delp" data-id="${p.id}">Remove</button></div>`).join(''):'<p class="mut sm">No posts on this day.</p>'}
  ${plans.filter(p=>p.date===day&&(calC==='all'||p.clientId===calC)).map(p=>`<p class="sm">Plan: ${esc(p.title)} · ${esc(p.status)}</p>`).join('')}${active().length?`<label>Mark for this day<select id="mc">${active().map(c=>`<option value="${c.id}" ${calC===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label><div class="acts">${['Post','Reel','Story'].map(t=>`<button data-a="markday" data-t="${t}">${t}</button>`).join('')}</div>`:''}</div>`}
 function sett(){const del=clients.filter(c=>c.deleted);
- return `<h2>Settings</h2><div class="card"><p><b>${esc(user.displayName||'')}</b></p><p class="mut sm">${esc(user.email)} · same login works on all your devices</p><div class="acts">${ip?'<button class="p" data-a="install">Install app</button>':''}<button data-a="export">Export data (JSON)</button><button data-a="out">Sign out</button></div></div>
+ return `<h2>Settings</h2><div class="card"><p><b>${esc(user.displayName||'')}</b></p><p class="mut sm">${esc(user.email)} · one active user session at a time</p><div class="acts">${ip?'<button class="p" data-a="install">Install app</button>':''}<button data-a="export">Export data (JSON)</button><button data-a="out">Sign out</button></div></div>
  <div class="card"><h3>Deleted clients</h3>${del.length?del.map(c=>`<div class="row" style="padding:6px 0"><span>${esc(c.name)}</span><button data-a="restore" data-id="${c.id}">Restore</button></div>`).join(''):'<p class="mut sm">None.</p>'}</div>
  <div class="card"><h3>Danger zone</h3><p class="mut sm">Removes every logged post. Clients stay.</p><div class="acts"><button class="d" data-a="clear">Clear all posts</button></div></div>`}
 const FIXED=[['01-01','New Year'],['01-14','Makar Sankranti'],['01-26','Republic Day (India)'],['02-14','Valentine’s Day'],['02-19','Shivaji Maharaj Jayanti'],['03-08','International Women’s Day'],['04-14','Ambedkar Jayanti'],['05-01','Labour Day / Maharashtra Day'],['06-05','World Environment Day'],['08-15','Independence Day (India)'],['09-05','Teachers’ Day (India)'],['10-02','Gandhi Jayanti'],['11-14','Children’s Day (India)'],['12-25','Christmas']];
@@ -83,7 +83,7 @@ function planner(){return `<div class="row"><h2>Content planner</h2><button clas
 function planform(id,date,title){if(!active().length)return toast('Add or resume a client first');const p=plans.find(x=>x.id===id)||{date:date||T(),title:title||'',type:'Post',status:'Planned',notes:''};dlg.innerHTML=`<form id="pf" data-id="${esc(id||'')}"><h2>Content plan</h2><label>Client<select name="clientId">${active().map(c=>`<option value="${esc(c.id)}" ${p.clientId===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label><label>Title<input required name="title" value="${esc(p.title)}"></label><label>Date<input required type="date" name="date" value="${esc(p.date)}"></label><label>Format<select name="type">${types.map(t=>`<option ${t===p.type?'selected':''}>${t}</option>`).join('')}</select></label><label>Status<select name="status">${['Planned','In progress','Ready','Published'].map(t=>`<option ${t===p.status?'selected':''}>${t}</option>`).join('')}</select></label><label>Notes / caption<textarea name="notes">${esc(p.notes)}</textarea></label><div class="acts"><button class="p">Save plan</button><button type="button" data-a="close">Cancel</button></div></form>`;dlg.showModal()}
 function alerts(){const a=active().flatMap(c=>types.filter(t=>tr(c,t)&&['Due Today','Overdue'].includes(info(c,t).s)).map(t=>({c,t,i:info(c,t)})));return `<h2>Notifications</h2><p class="mut sub">Live reminders while the app is open.</p>${a.map(({c,t,i})=>`<div class="card row"><div><b>${esc(c.name)} · ${t}</b><p class="mut">${i.s} · ${fmt(i.next)}</p></div><button data-a="mark" data-id="${esc(c.id)}" data-t="${t}">Mark done</button></div>`).join('')||'<div class="card">You’re all caught up.</div>'}`}
 const VIEWS={dash,today,cal:calv,set:sett,planner,festival,alerts};
-function login(m){app.innerHTML=`<div class="center"><h1>PostTracker</h1><p class="mut">Track every client's posting schedule.<br>Sign in once, use it on any device.</p>${configured?'<button class="p" data-a="in">Continue with Google</button>':'<p class="hot">Setup needed: paste your Firebase config in firebase-config.js (see SETUP.md).</p>'}${m?`<p class="hot">${esc(m)}</p>`:''}</div>`}
+function login(m=loginMessage){app.innerHTML=`<div class="center"><h1>PostTracker</h1><p class="mut">Track every client's posting schedule.<br>Sign in to your private workspace.</p>${configured?'<button class="p" data-a="in">Continue with Google</button>':'<p class="hot">Setup needed: paste your Firebase config in firebase-config.js (see SETUP.md).</p>'}${m?`<p class="hot">${esc(m)}</p>`:''}</div>`}
 function render(){if(!user)return login();if(off)return app.innerHTML=`<div class="center"><h2>Account disabled</h2><p class="mut">Contact your admin.</p><button data-a="out">Sign out</button></div>`;
  app.innerHTML=`<header><div><h1>PostTracker</h1><p class="mut sm">${new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</p></div><button data-a="theme" aria-label="Toggle light or dark mode">◐ Theme</button></header><main id="b"></main>
  <nav>${[['dash','Overview'],['today','Today'],['cal','Calendar'],['planner','Planner'],['festival','Festivals'],['alerts','Alerts<span id="ab" class="badge"></span>'],['set','Settings']].map(([k,l])=>`<button data-a="tab" data-k="${k}" class="${view===k?'on':''}">${l}</button>`).join('')}</nav>`;paint()}
@@ -107,8 +107,13 @@ document.addEventListener('submit',async e=>{if(e.target.id==='pf'){e.preventDef
 document.addEventListener('input',e=>{if(e.target.id==='q'){q=e.target.value;$('#dl').innerHTML=dashList()}});
 document.addEventListener('change',e=>{if(e.target.id==='cc'){calC=e.target.value;paint()}});
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,id=b.dataset.id;
- try{if(a==='in')await A.signInWithPopup(auth,new A.GoogleAuthProvider()).catch(x=>{if(['auth/popup-blocked','auth/operation-not-supported-in-this-environment'].includes(x.code))return A.signInWithRedirect(auth,new A.GoogleAuthProvider());if(x.code!=='auth/popup-closed-by-user')login('Sign-in failed: '+x.code)});
- else if(a==='theme'){localStorage.setItem('pt-theme',document.documentElement.classList.contains('dark')?'light':'dark');theme()}else if(a==='pause'){const c=clients.find(x=>x.id===id);await updateDoc(ref('clients',id),{paused:!c.paused})}else if(a==='plannew'||a==='planedit')planform(id,b.dataset.date,b.dataset.title);else if(a==='plandel'&&confirm('Delete this plan?'))await deleteDoc(ref('plans',id));else if(a==='out')await A.signOut(auth);else if(a==='tab'){view=b.dataset.k;render()}
+ try{if(a==='in'){
+ if(signingIn)return; signingIn=true; loginMessage=''; b.disabled=true;
+ try{const provider=new A.GoogleAuthProvider();provider.setCustomParameters({prompt:'select_account'});await A.signInWithPopup(auth,provider)}
+ catch(x){loginMessage=x.code==='auth/popup-closed-by-user'?'Sign-in cancelled.':'Sign-in failed: '+(x.code||x.message);login()}
+ finally{signingIn=false;if(b.isConnected)b.disabled=false}
+ }
+ else if(a==='theme'){localStorage.setItem('pt-theme',document.documentElement.classList.contains('dark')?'light':'dark');theme()}else if(a==='pause'){const c=clients.find(x=>x.id===id);await updateDoc(ref('clients',id),{paused:!c.paused})}else if(a==='plannew'||a==='planedit')planform(id,b.dataset.date,b.dataset.title);else if(a==='plandel'&&confirm('Delete this plan?'))await deleteDoc(ref('plans',id));else if(a==='out')await lockSession('');else if(a==='tab'){view=b.dataset.k;render()}
  else if(a==='mark')mark(id,b.dataset.t);else if(a==='new')form();else if(a==='edit')form(id);else if(a==='close')dlg.close();
  else if(a==='flt'){flt=b.dataset.f;render()}else if(a==='day'){day=b.dataset.d;paint()}
  else if(a==='cm'){const d=new Date(cm.y,cm.m+ +b.dataset.n,1);cm={y:d.getFullYear(),m:d.getMonth()};paint()}
@@ -119,13 +124,50 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-a]')
  else if(a==='export')exportData();else if(a==='install'&&ip){ip.prompt();await ip.userChoice;ip=null;paint()}
  else if(a==='clear'&&confirm('Clear ALL posts for all clients?')){for(let i=0;i<posts.length;i+=400){const w=writeBatch(db);posts.slice(i,i+400).forEach(p=>w.delete(ref('posts',p.id)));await w.commit()}toast('All posts cleared')}
  }catch(x){toast('Error: '+x.message)}});
-A.onAuthStateChanged(auth,async u=>{unsubs.forEach(f=>f());unsubs=[];user=u;clients=[];posts=[];plans=[];off=false;if(!u)return render();view='dash';q='';flt='All';calC='all';if(dlg.open)dlg.close();
- const r=doc(db,'users',u.uid);try{const existing=await getDoc(r); if(auth.currentUser?.uid!==u.uid)return; await setDoc(r,{email:u.email,name:u.displayName||'',lastLogin:Date.now(),...(!existing.exists()?{firstLogin:Date.now()}:{})},{merge:true})}catch(x){toast('Registration failed: '+x.message)}
- if(auth.currentUser?.uid!==u.uid)return;
- unsubs.push(onSnapshot(r,s=>{const o=!!s.data()?.disabled;if(o!==off){off=o;render()}}));
- unsubs.push(onSnapshot(col('clients'),s=>{clients=s.docs.map(d=>({id:d.id,...d.data()}));paint()}));
- unsubs.push(onSnapshot(col('plans'),s=>{plans=s.docs.map(d=>({id:d.id,...d.data()}));paint()},e=>toast(e.message)));
- unsubs.push(onSnapshot(col('posts'),s=>{posts=s.docs.map(d=>({id:d.id,...d.data()}));paint()}));render()});
+function clearWorkspace(){
+ ++epoch; unsubs.forEach(f=>f()); unsubs=[]; user=null; clients=[]; posts=[]; plans=[]; off=false;
+ if(dlg.open)dlg.close();dlg.innerHTML='';$('#toast').textContent='';$('#toast').style.display='none';
+ try{navigator.clearAppBadge?.()}catch(_){}
+}
+async function lockSession(message){loginMessage=message;clearWorkspace();login();try{await A.signOut(auth)}catch(_){}}
+A.onAuthStateChanged(auth,async u=>{
+ clearWorkspace();const attempt=epoch;
+ if(!u)return login();
+ app.innerHTML='<div class="center"><h1>PostTracker</h1><p>Verifying your secure session…</p></div>';
+ const current=()=>attempt===epoch&&auth.currentUser===u;
+ const profile=doc(db,'users',u.uid),session=doc(db,'activeSessions',u.uid);
+ try{
+  const token=await A.getIdTokenResult(u);const authTime=Number(token.claims.auth_time);
+  if(!Number.isSafeInteger(authTime))throw Error('Invalid login timestamp. Sign in again.');
+  if(!current())return;
+  const sessionId=crypto.randomUUID();
+  await runTransaction(db,async tx=>{
+   const snap=await tx.get(profile), previous=await tx.get(session);
+   if(!current())throw Error('Login cancelled.');
+   if(snap.data()?.disabled===true)throw Error('Account disabled. Contact your administrator.');
+   if(previous.exists()&&Number(previous.data().authTime)>=authTime)throw Error('A newer or simultaneous login exists. Wait a few seconds and sign in again.');
+   const now=Date.now();
+   tx.set(profile,{email:u.email,name:u.displayName||'',lastLogin:now,...(!snap.exists()?{firstLogin:now}:{})},{merge:true});
+   tx.set(session,{authTime,sessionId});
+  });
+  if(!current())return;
+  view='dash';q='';flt='All';calC='all';day=T();
+  const revoked=()=>{if(current())void lockSession('Your account has signed in elsewhere or access has been disabled. Sign in again.')};
+  let confirmed=false;
+  unsubs.push(onSnapshot(session,{includeMetadataChanges:true},s=>{
+   if(!current()||s.metadata.fromCache||s.metadata.hasPendingWrites)return;
+   if(!s.exists()||s.data().sessionId!==sessionId||s.data().authTime!==authTime)return revoked();
+   if(confirmed)return;confirmed=true;user=u;
+   const subscribe=(name,assign)=>onSnapshot(collection(db,'users',u.uid,name),{includeMetadataChanges:true},snap=>{
+    if(!current()||snap.metadata.fromCache)return;assign(snap.docs.map(d=>({id:d.id,...d.data()})));paint();
+   },revoked);
+   unsubs.push(onSnapshot(profile,{includeMetadataChanges:true},s=>{if(current()&&!s.metadata.fromCache&&(!s.exists()||s.data().disabled===true))revoked()},revoked));
+   unsubs.push(subscribe('clients',v=>clients=v),subscribe('posts',v=>posts=v),subscribe('plans',v=>plans=v));
+   render();
+  },revoked));
+ }catch(x){if(current())await lockSession(x.message||'Unable to verify login. Sign in again.')}
+});
+window.addEventListener('offline',()=>{if(auth.currentUser)void lockSession('Connection lost. Reconnect and sign in again.')});
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();ip=e;paint()});
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){const reg=()=>navigator.serviceWorker.register('./sw.js').catch(()=>{});document.readyState==='complete'?reg():addEventListener('load',reg)};
 setInterval(()=>{if(lastDay!==T()){lastDay=T();day=T();render()}},60000);render();
