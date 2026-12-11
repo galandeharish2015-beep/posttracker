@@ -38,22 +38,53 @@ async function googleLogin(){
   return A.signInWithPopup(auth,provider);
 }
 
-const {collection,doc,onSnapshot,updateDoc}=F,app=document.getElementById('app');
+const {collection,doc,onSnapshot,updateDoc,runTransaction,serverTimestamp}=F,app=document.getElementById('app');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let users=[],me='',message='',busy=false,epoch=0; const dt=t=>t?new Date(t).toLocaleString('en-GB'):'—';
+let users=[],me='',message='',busy=false,epoch=0,sessionHandle=null,locking=false; const dt=t=>t?new Date(t).toLocaleString('en-GB'):'—';
 const sh=h=>app.innerHTML=h;
 function gate(m=message){sh(`<div class="center"><h1>PostTracker Admin</h1><p class="mut">Registered accounts only</p>${configured?'<button class="p" data-a="in">Sign in with Google</button>':'<p>Firebase setup required.</p>'}${m?`<p>${esc(m)}</p>`:''}</div>`)}
 function paint(){sh(`<div class="row"><h1>Registered users</h1><button data-a="out">Sign out</button></div><div class="card stats"><div><b>${users.length}</b><span class="mut">Registered</span></div><div><b>${users.filter(u=>!u.disabled).length}</b><span class="mut">Active</span></div><div><b>${users.filter(u=>u.disabled).length}</b><span class="mut">Disabled</span></div></div><div class="card ov"><table><thead><tr><th>Name</th><th>Google email</th><th>First login</th><th>Last login</th><th>Status</th><th></th></tr></thead><tbody>${users.map(u=>`<tr><td>${esc(u.name)}</td><td>${esc(u.email)}</td><td>${dt(u.firstLogin)}</td><td>${dt(u.lastLogin)}</td><td>${u.disabled?'<span class="x">Disabled</span>':'Active'}</td><td>${(u.email||'').toLowerCase()===me?'<span class="mut sm">You</span>':`<button class="${u.disabled?'p':'d'}" data-a="tog" data-id="${esc(u.id)}" data-v="${u.disabled?'0':'1'}">${u.disabled?'Enable':'Disable'}</button>`}</td></tr>`).join('')||'<tr><td colspan="6">No registered users yet.</td></tr>'}</tbody></table></div><p class="mut sm">Private client and posting data is not accessible here.</p>`)}
-async function exitAdmin(m=''){message=m;++epoch;if(un)un();un=null;users=[];me='';gate();try{await A.signOut(auth)}catch(_){}}
+function clearAdmin(){++epoch;unsubs.forEach(f=>f());unsubs=[];users=[];me='';sessionHandle=null;}
+async function exitAdmin(m='',closeRemote=false){if(locking)return;locking=true;const handle=sessionHandle;message=m;clearAdmin();gate();
+ if(closeRemote&&handle){try{await Promise.race([runTransaction(db,async tx=>{const s=await tx.get(handle.ref);if(s.exists()&&s.data().sessionId===handle.id&&s.data().authTime===handle.time&&!s.data().closed)tx.update(handle.ref,{closed:true})}),new Promise((_,reject)=>setTimeout(()=>reject(Error('timeout')),2500))]);}catch(_){message='Signed out locally. Server logout could not be confirmed.';gate();}}
+ try{await A.signOut(auth)}catch(_){}finally{locking=false;}
+}
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-a]'),a=b?.dataset.a;try{
- if(a==='in'){if(busy)return;busy=true;message='';b.disabled=true;try{await googleLogin()}finally{busy=false;if(b.isConnected)b.disabled=false}}
- if(a==='out')await exitAdmin();
- if(a==='tog'&&auth.currentUser&&me){const on=b.dataset.v==='1';if(on&&!confirm('Disable this account?'))return;await updateDoc(doc(db,'users',b.dataset.id),{disabled:on})}
+ if(a==='in'){if(busy||locking)return;busy=true;message='';b.disabled=true;try{await googleLogin()}finally{busy=false;if(b.isConnected)b.disabled=false}}
+ if(a==='out')await exitAdmin('',true);
+ if(a==='tog'&&auth.currentUser&&me){const on=b.dataset.v==='1';if(on&&!confirm('Disable this account?'))return;await updateDoc(doc(db,'users',b.dataset.id),{disabled:on,revokedAt:serverTimestamp()})}
  }catch(x){if(a==='tog')alert('Unable to update account: '+x.message);else{message=x.message;gate()}}});
-let un=null;A.onAuthStateChanged(auth,u=>{const attempt=++epoch;if(un)un();un=null;users=[];me='';if(!u)return gate();
+let unsubs=[];
+A.onAuthStateChanged(auth,async u=>{
+ clearAdmin();const attempt=epoch;if(!u)return gate();
  if(!SUPER_ADMINS.includes((u.email||'').toLowerCase())||!u.emailVerified){void exitAdmin('Access denied. Use the authorised administrator account.');return}
- me=(u.email||'').toLowerCase();sh('<div class="center"><p>Verifying administrator access…</p></div>');
- un=onSnapshot(collection(db,'users'),{includeMetadataChanges:true},s=>{if(attempt!==epoch||s.metadata.fromCache)return;users=s.docs.map(d=>({id:d.id,...d.data()}));paint()},e=>{if(attempt===epoch)void exitAdmin('Cannot read users: '+e.message)});
+ const current=()=>attempt===epoch&&auth.currentUser===u;
+ const revoked=()=>{if(current())void exitAdmin('Admin session ended. Sign in again.')};
+ sh('<div class="center"><p>Verifying administrator access…</p></div>');
+ try{
+  const authTime=Number((await A.getIdTokenResult(u)).claims.auth_time);
+  if(!current())return;
+  if(!Number.isSafeInteger(authTime))throw Error('Invalid login timestamp.');
+  const session=doc(db,'adminSessions',u.uid),sessionId=crypto.randomUUID();
+  await runTransaction(db,async tx=>{
+   const previous=await tx.get(session);
+   if(!current())throw Error('Login cancelled.');
+   if(previous.exists()&&previous.data().authTime>=authTime)throw Error('A newer or simultaneous admin login exists. Wait a few seconds and sign in again.');
+   tx.set(session,{authTime,sessionId});
+  });
+  if(!current())return;
+  sessionHandle={ref:session,id:sessionId,time:authTime};
+  let confirmed=false;
+  unsubs.push(onSnapshot(session,{includeMetadataChanges:true},s=>{
+   if(!current()||s.metadata.fromCache||s.metadata.hasPendingWrites)return;
+   if(!s.exists()||s.data().sessionId!==sessionId||s.data().authTime!==authTime||s.data().closed===true)return revoked();
+   if(confirmed)return;confirmed=true;me=(u.email||'').toLowerCase();
+   unsubs.push(onSnapshot(collection(db,'users'),{includeMetadataChanges:true},s=>{
+    if(!current()||s.metadata.fromCache||s.metadata.hasPendingWrites)return;
+    users=s.docs.map(d=>({...d.data(),id:d.id}));paint();
+   },revoked));
+  },revoked));
+ }catch(e){if(current())void exitAdmin(e.message||'Admin login failed.')}
 });
 window.addEventListener('offline',()=>{if(auth.currentUser)void exitAdmin('Connection lost. Sign in again when online.')});
 gate();

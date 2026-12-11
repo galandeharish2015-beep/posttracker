@@ -6,49 +6,111 @@ service cloud.firestore {
         && request.auth.token.firebase.sign_in_provider == 'google.com';
     }
     function owner(uid) { return signedIn() && request.auth.uid == uid; }
-    function admin() { return signedIn() && request.auth.token.email == 'galandeharish2015@gmail.com'; }
+    function adminIdentity() { return signedIn() && request.auth.token.email == 'galandeharish2015@gmail.com'; }
+    function profilePath(uid) { return /databases/$(database)/documents/users/$(uid); }
+    function sessionPath(uid, kind) { return /databases/$(database)/documents/$(kind)/$(uid); }
+    function authAfter(profile) {
+      return request.auth.token.auth_time is int
+        && timestamp.value(request.auth.token.auth_time * 1000) > profile.get('revokedAt', timestamp.value(0));
+    }
     function enabled(uid) {
-      return exists(/databases/$(database)/documents/users/$(uid))
-        && get(/databases/$(database)/documents/users/$(uid)).data.get('disabled',false) == false;
+      return exists(profilePath(uid)) && get(profilePath(uid)).data.get('disabled', false) == false;
+    }
+    function sessionActive(uid, kind) {
+      return exists(sessionPath(uid, kind))
+        && get(sessionPath(uid, kind)).data.authTime == request.auth.token.auth_time
+        && get(sessionPath(uid, kind)).data.get('closed', false) == false;
     }
     function active(uid) {
-      return owner(uid) && enabled(uid)
-        && exists(/databases/$(database)/documents/activeSessions/$(uid))
-        && get(/databases/$(database)/documents/activeSessions/$(uid)).data.authTime == request.auth.token.auth_time;
+      return owner(uid) && enabled(uid) && authAfter(get(profilePath(uid)).data)
+        && sessionActive(uid, 'activeSessions');
+    }
+    function adminActive() {
+      return adminIdentity() && sessionActive(request.auth.uid, 'adminSessions')
+        && (!exists(profilePath(request.auth.uid)) || (enabled(request.auth.uid) && authAfter(get(profilePath(request.auth.uid)).data)));
     }
     function validProfile() {
-      return request.resource.data.keys().hasOnly(['email','name','firstLogin','lastLogin','disabled'])
-        && request.resource.data.email == request.auth.token.email
-        && request.resource.data.name is string
-        && request.resource.data.firstLogin is int && request.resource.data.lastLogin is int;
+      let d = request.resource.data;
+      return d.keys().hasOnly(['email','name','firstLogin','lastLogin','disabled','revokedAt'])
+        && d.email == request.auth.token.email && d.name is string && d.name.size() <= 500
+        && d.firstLogin is int && d.lastLogin is int;
+    }
+    function validSession() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['authTime','sessionId'])
+        && d.authTime is int && d.authTime == request.auth.token.auth_time
+        && d.sessionId is string && d.sessionId.size() == 36;
+    }
+    function closeSession() {
+      let d = request.resource.data;
+      return resource.data.authTime == request.auth.token.auth_time
+        && resource.data.get('closed', false) == false
+        && d.diff(resource.data).affectedKeys().hasOnly(['closed']) && d.closed == true;
+    }
+    function boundedText(x, limit) { return x is string && x.size() <= limit; }
+    function numberIn(x, low, high) { return x is int && x >= low && x <= high; }
+    function dateText(x) { return x is string && x.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}'); }
+    function kind(x) { return x in ['Post','Reel','Story']; }
+    function targets(x) {
+      return x is map && x.keys().hasOnly(['Post','Reel','Story'])
+        && numberIn(x.get('Post',0),0,999) && numberIn(x.get('Reel',0),0,999) && numberIn(x.get('Story',0),0,999);
+    }
+    function intervals(x) {
+      return x is map && x.keys().hasOnly(['Post','Reel','Story'])
+        && numberIn(x.get('Post',1),1,365) && numberIn(x.get('Reel',1),1,365) && numberIn(x.get('Story',1),1,365);
+    }
+    function validClient(d) {
+      return d.keys().hasOnly(['name','platform','mode','days','weekdays','notes','deleted','paused','start','targets','intervals'])
+        && boundedText(d.name,300) && d.name.size() > 0
+        && d.platform in ['Instagram','Facebook','YouTube','LinkedIn','Other']
+        && d.get('mode','days') in ['days','weekdays'] && numberIn(d.get('days',1),1,60)
+        && d.get('weekdays',[]) is list && d.get('weekdays',[]).size() <= 7
+        && d.get('weekdays',[]).hasOnly([0,1,2,3,4,5,6])
+        && (d.get('mode','days') != 'weekdays' || d.get('weekdays',[]).size() > 0)
+        && boundedText(d.get('notes',''),10000) && d.get('deleted',false) is bool && d.get('paused',false) is bool
+        && (!('start' in d) || dateText(d.start)) && targets(d.get('targets',{})) && intervals(d.get('intervals',{}));
+    }
+    function validPost(d) {
+      return d.keys().hasOnly(['clientId','clientName','date','type']) && boundedText(d.clientId,1500)
+        && boundedText(d.clientName,300) && dateText(d.date) && kind(d.type);
+    }
+    function validPlan(d) {
+      return d.keys().hasOnly(['clientId','title','date','type','status','notes']) && boundedText(d.clientId,1500)
+        && boundedText(d.title,500) && d.title.size() > 0 && dateText(d.date) && kind(d.type)
+        && d.status in ['Planned','In progress','Ready','Published'] && boundedText(d.get('notes',''),20000);
     }
     match /users/{uid} {
-      allow get: if owner(uid) || admin();
-      allow list: if admin();
-      allow create: if owner(uid) && validProfile() && !('disabled' in request.resource.data);
-      allow update: if (owner(uid) && validProfile()
-        && request.resource.data.firstLogin == resource.data.firstLogin
-        && request.resource.data.get('disabled',false) == resource.data.get('disabled',false))
-        || (admin() && request.auth.uid != uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['disabled'])
-        && request.resource.data.disabled is bool);
+      allow get: if owner(uid) || adminActive();
+      allow list: if adminActive();
+      allow create: if owner(uid) && validProfile() && !('disabled' in request.resource.data) && !('revokedAt' in request.resource.data);
+      allow update: if (owner(uid) && enabled(uid) && authAfter(resource.data) && validProfile()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email','name','lastLogin']))
+        || (adminActive() && request.auth.uid != uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['disabled','revokedAt'])
+        && request.resource.data.disabled is bool && request.resource.data.revokedAt == request.time);
       match /{col}/{id} {
-        allow read, write: if col in ['clients','posts','plans'] && active(uid);
+        allow read, delete: if col in ['clients','posts','plans'] && active(uid);
+        allow create, update: if active(uid) && ((col == 'clients' && validClient(request.resource.data))
+          || (col == 'posts' && validPost(request.resource.data)) || (col == 'plans' && validPlan(request.resource.data)));
       }
     }
     match /activeSessions/{uid} {
-      function validSession() {
-        return request.resource.data.keys().hasOnly(['authTime','sessionId'])
-          && request.resource.data.authTime is int
-          && request.resource.data.authTime == request.auth.token.auth_time
-          && request.resource.data.sessionId is string
-          && request.resource.data.sessionId.size() == 36
-          && existsAfter(/databases/$(database)/documents/users/$(uid))
-          && getAfter(/databases/$(database)/documents/users/$(uid)).data.get('disabled',false) == false;
+      function canOpen() {
+        return owner(uid) && validSession() && existsAfter(profilePath(uid))
+          && getAfter(profilePath(uid)).data.get('disabled',false) == false && authAfter(getAfter(profilePath(uid)).data);
       }
       allow get: if owner(uid);
-      allow create: if owner(uid) && validSession();
-      allow update: if owner(uid) && validSession() && request.resource.data.authTime > resource.data.authTime;
+      allow create: if canOpen();
+      allow update: if (canOpen() && request.resource.data.authTime > resource.data.authTime) || (owner(uid) && closeSession());
+    }
+    match /adminSessions/{uid} {
+      function canOpen() {
+        return owner(uid) && adminIdentity() && validSession()
+          && (!exists(profilePath(uid)) || (enabled(uid) && authAfter(get(profilePath(uid)).data)));
+      }
+      allow get: if owner(uid) && adminIdentity();
+      allow create: if canOpen();
+      allow update: if (canOpen() && request.resource.data.authTime > resource.data.authTime) || (owner(uid) && adminIdentity() && closeSession());
     }
   }
 }

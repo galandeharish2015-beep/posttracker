@@ -64,9 +64,9 @@ const live=()=>clients.filter(c=>!c.deleted);
 const active=()=>live().filter(c=>!c.paused);
 const types=['Post','Reel','Story'];
 const tr=(c,t)=>t==='Post'||Number(c.targets?.[t]||0)>0; // Reel/Story only tracked when a monthly target is set
-let ip=null, loginMessage='', epoch=0, signingIn=false;
+let sessionHandle=null, ip=null, loginMessage='', epoch=0, signingIn=false, locking=false;
 const theme=()=>document.documentElement.classList.toggle('dark',localStorage.getItem('pt-theme')==='dark');theme();
-const freq=c=>c.mode==='weekdays'&&c.weekdays?.length?c.weekdays.map(i=>DN[i]).join(', '):`Every ${c.days||1} day${(c.days||1)>1?'s':''}`;
+const freq=c=>c.mode==='weekdays'&&c.weekdays?.length?c.weekdays.map(i=>DN[i]).join(', '):`Every ${esc(c.days||1)} day${(c.days||1)>1?'s':''}`;
 function info(c,type='Post'){if(c.paused)return{last:null,next:T(),s:'Paused'};const ps=posts.filter(p=>p.clientId===c.id&&p.type===type&&p.date<=T()).map(p=>p.date).sort(),last=ps.length?ps[ps.length-1]:null,t=T();let next=c.start||t;const interval=c.intervals?.[type]||c.days||1;
  if(last){if(type==='Post'&&c.mode==='weekdays'&&c.weekdays?.length){next=add(last,1);for(let i=0;i<7&&!c.weekdays.includes(pd(next).getDay());i++)next=add(next,1)}else next=add(last,interval)}else if(type==='Post'&&c.mode==='weekdays'&&c.weekdays?.length){for(let i=0;i<7&&!c.weekdays.includes(pd(next).getDay());i++)next=add(next,1)}
  return{last,next,s:last===t?'Posted':next<t?'Overdue':next===t?'Due Today':'On Track'}}
@@ -77,7 +77,7 @@ function packageView(c){return types.map(t=>{const target=Number(c.targets?.[t]|
 function card(c){const i=info(c),hot=i.s==='Overdue'||i.s==='Due Today';
  return `<article class="card"><div class="row"><div><h3 class="${hot?'hot':''}">${esc(c.name)}</h3><p class="mut sm">${esc(c.platform)} · ${freq(c)}</p></div><span class="pill ${CLS[i.s]}">${i.s}</span></div>
  <p class="mut sm" style="margin-top:6px">Last posted: ${i.last?fmt(i.last):'Never'} · Next due: ${fmt(i.next)}</p>
- ${packageView(c)}<div class="acts">${(c.paused?[]:types).map(t=>`<button data-a="mark" data-id="${c.id}" data-t="${t}">${t} done</button>`).join('')}<button class="ghost" data-a="edit" data-id="${c.id}">Edit</button><button data-a="pause" data-id="${c.id}">${c.paused?'Resume':'Pause'}</button></div></article>`}
+ ${packageView(c)}<div class="acts">${(c.paused?[]:types).map(t=>`<button data-a="mark" data-id="${esc(c.id)}" data-t="${t}">${t} done</button>`).join('')}<button class="ghost" data-a="edit" data-id="${esc(c.id)}">Edit</button><button data-a="pause" data-id="${esc(c.id)}">${c.paused?'Resume':'Pause'}</button></div></article>`}
 function dashList(){const l=live().filter(c=>c.name.toLowerCase().includes(q.toLowerCase())&&(flt==='All'||types.some(t=>tr(c,t)&&info(c,t).s===flt)))
  .sort((a,b)=>{const r=s=>({Overdue:0,'Due Today':1,'On Track':2,Posted:3,Paused:4})[info(s).s];return r(a)-r(b)||a.name.localeCompare(b.name)});
  if(!live().length)return `<div class="card center" style="min-height:0"><h3>Your workspace is ready</h3><p class="mut">Start with a blank workspace. Add your first client to begin tracking posts.</p><button class="p" data-a="new">Add client</button></div>`;
@@ -92,13 +92,13 @@ function calv(){const first=new Date(cm.y,cm.m,1).getDay(),dim=new Date(cm.y,cm.
   cells+=`<button data-a="day" data-d="${s}" class="${s===day?'sel':''} ${s===T()?'tod':''}">${d}<br>${[...on(s),...plans.filter(p=>p.date===s&&(calC==='all'||p.clientId===calC))].slice(0,4).map(p=>`<span class="dot" style="background:${COL[p.type]}"></span>`).join('')}</button>`}
  const dp=on(day);
  return `<div class="row"><h2>${new Date(cm.y,cm.m,1).toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</h2><div><button data-a="cm" data-n="-1">‹</button> <button data-a="cm" data-n="1">›</button></div></div>
- <select id="cc"><option value="all">All clients</option>${live().map(c=>`<option value="${c.id}" ${calC===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select>
+ <select id="cc"><option value="all">All clients</option>${live().map(c=>`<option value="${esc(c.id)}" ${calC===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select>
  <div class="cal" style="margin-top:10px">${DN.map(d=>`<b class="sm mut">${d}</b>`).join('')}${cells}</div>
- <div class="card" style="margin-top:12px"><h3>${fmt(day)}</h3>${dp.length?dp.map(p=>`<div class="row" style="padding:6px 0"><span>${esc(p.clientName)} <span class="pill" style="background:${COL[p.type]}22;color:${COL[p.type]}">${p.type}</span></span><button class="d" data-a="delp" data-id="${p.id}">Remove</button></div>`).join(''):'<p class="mut sm">No posts on this day.</p>'}
- ${plans.filter(p=>p.date===day&&(calC==='all'||p.clientId===calC)).map(p=>`<p class="sm">Plan: ${esc(p.title)} · ${esc(p.status)}</p>`).join('')}${active().length?`<label>Mark for this day<select id="mc">${active().map(c=>`<option value="${c.id}" ${calC===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label><div class="acts">${['Post','Reel','Story'].map(t=>`<button data-a="markday" data-t="${t}">${t}</button>`).join('')}</div>`:''}</div>`}
+ <div class="card" style="margin-top:12px"><h3>${fmt(day)}</h3>${dp.length?dp.map(p=>`<div class="row" style="padding:6px 0"><span>${esc(p.clientName)} <span class="pill" style="background:${COL[p.type]}22;color:${COL[p.type]}">${esc(p.type)}</span></span><button class="d" data-a="delp" data-id="${esc(p.id)}">Remove</button></div>`).join(''):'<p class="mut sm">No posts on this day.</p>'}
+ ${plans.filter(p=>p.date===day&&(calC==='all'||p.clientId===calC)).map(p=>`<p class="sm">Plan: ${esc(p.title)} · ${esc(p.status)}</p>`).join('')}${active().length?`<label>Mark for this day<select id="mc">${active().map(c=>`<option value="${esc(c.id)}" ${calC===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label><div class="acts">${['Post','Reel','Story'].map(t=>`<button data-a="markday" data-t="${t}">${t}</button>`).join('')}</div>`:''}</div>`}
 function sett(){const del=clients.filter(c=>c.deleted);
  return `<h2>Settings</h2><div class="card"><p><b>${esc(user.displayName||'')}</b></p><p class="mut sm">${esc(user.email)} · one active user session at a time</p><div class="acts">${ip?'<button class="p" data-a="install">Install app</button>':''}<button data-a="export">Export data (JSON)</button><button data-a="out">Sign out</button></div></div>
- <div class="card"><h3>Deleted clients</h3>${del.length?del.map(c=>`<div class="row" style="padding:6px 0"><span>${esc(c.name)}</span><button data-a="restore" data-id="${c.id}">Restore</button></div>`).join(''):'<p class="mut sm">None.</p>'}</div>
+ <div class="card"><h3>Deleted clients</h3>${del.length?del.map(c=>`<div class="row" style="padding:6px 0"><span>${esc(c.name)}</span><button data-a="restore" data-id="${esc(c.id)}">Restore</button></div>`).join(''):'<p class="mut sm">None.</p>'}</div>
  <div class="card"><h3>Danger zone</h3><p class="mut sm">Removes every logged post. Clients stay.</p><div class="acts"><button class="d" data-a="clear">Clear all posts</button></div></div>`}
 const FIXED=[['01-01','New Year'],['01-14','Makar Sankranti'],['01-26','Republic Day (India)'],['02-14','Valentine’s Day'],['02-19','Shivaji Maharaj Jayanti'],['03-08','International Women’s Day'],['04-14','Ambedkar Jayanti'],['05-01','Labour Day / Maharashtra Day'],['06-05','World Environment Day'],['08-15','Independence Day (India)'],['09-05','Teachers’ Day (India)'],['10-02','Gandhi Jayanti'],['11-14','Children’s Day (India)'],['12-25','Christmas']];
 // Movable festivals (verify with your local panchang; edit/add more here as years pass)
@@ -117,29 +117,30 @@ const alertCount=()=>active().reduce((n,c)=>n+types.filter(t=>tr(c,t)&&['Due Tod
 const badge=()=>{const n=user&&!off?alertCount():0,e=$('#ab');if(e){e.textContent=n||'';e.style.display=n?'inline-block':'none'}try{n?navigator.setAppBadge?.(n):navigator.clearAppBadge?.()}catch(_){}};
 const paint=()=>{const b=$('#b');if(b&&user&&!off){b.innerHTML=VIEWS[view]();badge()}};
 function form(id){const c=id?clients.find(x=>x.id===id):{name:'',platform:'Instagram',mode:'days',days:1,weekdays:[1,3,5],notes:''},sel=c.mode==='weekdays'?'w':[1,2,3].includes(c.days)?String(c.days):'c';
- dlg.innerHTML=`<form id="cf" data-id="${id||''}"><h2>${id?'Edit client':'Add client'}</h2><label>Client name<input name="n" required value="${esc(c.name)}"></label>
+ dlg.innerHTML=`<form id="cf" data-id="${esc(id||'')}"><h2>${id?'Edit client':'Add client'}</h2><label>Client name<input name="n" required value="${esc(c.name)}"></label>
  <label>Platform<select name="p">${['Instagram','Facebook','YouTube','LinkedIn','Other'].map(x=>`<option ${c.platform===x?'selected':''}>${x}</option>`).join('')}</select></label>
  <label>Frequency<select name="f" id="ff">${[['1','Every 1 day'],['2','Every 2 days'],['3','Every 3 days'],['c','Custom days'],['w','Specific weekdays']].map(([v,l])=>`<option value="${v}" ${sel===v?'selected':''}>${l}</option>`).join('')}</select></label>
- <label id="cd" ${sel==='c'?'':'hidden'}>Every how many days<input name="d" type="number" min="1" max="60" value="${c.days||4}"></label>
+ <label id="cd" ${sel==='c'?'':'hidden'}>Every how many days<input name="d" type="number" min="1" max="60" value="${esc(c.days||4)}"></label>
  <div id="wd" class="acts" ${sel==='w'?'':'hidden'}>${DN.map((d,i)=>`<label style="margin:0;font-weight:500"><input type="checkbox" name="w" value="${i}" style="width:auto" ${c.weekdays?.includes(i)?'checked':''}> ${d}</label>`).join('')}</div>
- <label>Schedule starts<input type="date" name="start" required value="${esc(c.start||T())}"></label><h3 style="margin-top:14px">Monthly targets & frequency</h3>${types.map(t=>`<div class="row"><label style="flex:1">${t} target<input type="number" min="0" max="999" name="target${t}" value="${c.targets?.[t]||0}"></label>${t==='Post'?'':`<label style="flex:1">Every N days<input type="number" min="1" max="365" name="interval${t}" value="${c.intervals?.[t]||c.days||1}"></label>`}</div>`).join('')}<label>Notes<textarea name="t" rows="2">${esc(c.notes||'')}</textarea></label>
+ <label>Schedule starts<input type="date" name="start" required value="${esc(c.start||T())}"></label><h3 style="margin-top:14px">Monthly targets & frequency</h3>${types.map(t=>`<div class="row"><label style="flex:1">${t} target<input type="number" min="0" max="999" name="target${t}" value="${esc(c.targets?.[t]||0)}"></label>${t==='Post'?'':`<label style="flex:1">Every N days<input type="number" min="1" max="365" name="interval${t}" value="${esc(c.intervals?.[t]||c.days||1)}"></label>`}</div>`).join('')}<label>Notes<textarea name="t" rows="2">${esc(c.notes||'')}</textarea></label>
  <div class="acts"><button class="p" type="submit">Save client</button><button type="button" data-a="close">Cancel</button>${id?'<button type="button" class="d" data-a="delc">Delete</button>':''}</div></form>`;dlg.showModal();
  $('#ff').onchange=e=>{$('#cd').hidden=e.target.value!=='c';$('#wd').hidden=e.target.value!=='w'}}
 async function exportData(){if(!user)return;const data=JSON.stringify({exportedAt:new Date().toISOString(),email:user.email,clients,posts,plans},null,2);if(nativeMode){try{const r=await nativeRequest('exportData',{data});toast(r.ok)}catch(e){toast(e.message)}return}const b=new Blob([data],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='posttracker-export.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
-document.addEventListener('submit',async e=>{if(e.target.id==='pf'){e.preventDefault();const f=Object.fromEntries(new FormData(e.target)),id=e.target.dataset.id;if(f.status==='Published'&&f.date>T())return toast('Published date cannot be in the future');try{await setDoc(id?ref('plans',id):doc(col('plans')),f);if(f.status==='Published'&&f.date<=T())await mark(f.clientId,f.type,f.date);dlg.close();toast('Plan saved')}catch(x){toast(x.message)}return}if(e.target.id!=='cf')return;e.preventDefault();const f=new FormData(e.target),fv=f.get('f'),id=e.target.dataset.id;
+document.addEventListener('submit',async e=>{if(e.target.id==='pf'){e.preventDefault();const f=Object.fromEntries(new FormData(e.target)),id=e.target.dataset.id;if(!f.title.trim()||f.title.length>500||f.notes.length>20000)return toast('Enter a title (max 500 characters) and shorter notes.');if(f.status==='Published'&&f.date>T())return toast('Published date cannot be in the future');try{await setDoc(id?ref('plans',id):doc(col('plans')),f);if(f.status==='Published'&&f.date<=T())await mark(f.clientId,f.type,f.date);dlg.close();toast('Plan saved')}catch(x){toast(x.message)}return}if(e.target.id!=='cf')return;e.preventDefault();const f=new FormData(e.target),fv=f.get('f'),id=e.target.dataset.id;
  const data={name:f.get('n').trim(),platform:f.get('p'),mode:fv==='w'?'weekdays':'days',days:fv==='c'?Math.max(1,+f.get('d')||1):fv==='w'?1:+fv,weekdays:f.getAll('w').map(Number),notes:f.get('t').trim(),deleted:false,start:f.get('start'),targets:Object.fromEntries(types.map(t=>[t,+f.get('target'+t)||0])),intervals:{Reel:+f.get('intervalReel')||1,Story:+f.get('intervalStory')||1}};
+ if(!data.name||data.name.length>300||data.notes.length>10000)return toast('Enter a client name (max 300 characters) and shorter notes.');
  if(data.mode==='weekdays'&&!data.weekdays.length)return toast('Pick at least one weekday.');
  try{await setDoc(id?ref('clients',id):doc(col('clients')),data,{merge:true});dlg.close();toast('Client saved')}catch(x){toast('Could not save: '+x.message)}});
 document.addEventListener('input',e=>{if(e.target.id==='q'){q=e.target.value;$('#dl').innerHTML=dashList()}});
 document.addEventListener('change',e=>{if(e.target.id==='cc'){calC=e.target.value;paint()}});
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,id=b.dataset.id;
  try{if(a==='in'){
- if(signingIn)return; signingIn=true; loginMessage=''; b.disabled=true;
+ if(signingIn||locking)return; signingIn=true; loginMessage=''; b.disabled=true;
  try{await googleLogin()}
  catch(x){loginMessage=x.code==='auth/popup-closed-by-user'?'Sign-in cancelled.':'Sign-in failed: '+(x.code||x.message);login()}
  finally{signingIn=false;if(b.isConnected)b.disabled=false}
  }
- else if(a==='theme'){localStorage.setItem('pt-theme',document.documentElement.classList.contains('dark')?'light':'dark');theme()}else if(a==='pause'){const c=clients.find(x=>x.id===id);await updateDoc(ref('clients',id),{paused:!c.paused})}else if(a==='plannew'||a==='planedit')planform(id,b.dataset.date,b.dataset.title);else if(a==='plandel'&&confirm('Delete this plan?'))await deleteDoc(ref('plans',id));else if(a==='out')await lockSession('');else if(a==='tab'){view=b.dataset.k;render()}
+ else if(a==='theme'){localStorage.setItem('pt-theme',document.documentElement.classList.contains('dark')?'light':'dark');theme()}else if(a==='pause'){const c=clients.find(x=>x.id===id);await updateDoc(ref('clients',id),{paused:!c.paused})}else if(a==='plannew'||a==='planedit')planform(id,b.dataset.date,b.dataset.title);else if(a==='plandel'&&confirm('Delete this plan?'))await deleteDoc(ref('plans',id));else if(a==='out')await lockSession('',true);else if(a==='tab'){view=b.dataset.k;render()}
  else if(a==='mark')mark(id,b.dataset.t);else if(a==='new')form();else if(a==='edit')form(id);else if(a==='close')dlg.close();
  else if(a==='flt'){flt=b.dataset.f;render()}else if(a==='day'){day=b.dataset.d;paint()}
  else if(a==='cm'){const d=new Date(cm.y,cm.m+ +b.dataset.n,1);cm={y:d.getFullYear(),m:d.getMonth()};paint()}
@@ -151,11 +152,17 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-a]')
  else if(a==='clear'&&confirm('Clear ALL posts for all clients?')){for(let i=0;i<posts.length;i+=400){const w=writeBatch(db);posts.slice(i,i+400).forEach(p=>w.delete(ref('posts',p.id)));await w.commit()}toast('All posts cleared')}
  }catch(x){toast('Error: '+x.message)}});
 function clearWorkspace(){
- ++epoch; unsubs.forEach(f=>f()); unsubs=[]; user=null; clients=[]; posts=[]; plans=[]; off=false;
+ ++epoch; sessionHandle=null; unsubs.forEach(f=>f()); unsubs=[]; user=null; clients=[]; posts=[]; plans=[]; off=false;
  if(dlg.open)dlg.close();dlg.innerHTML='';$('#toast').textContent='';$('#toast').style.display='none';
  try{navigator.clearAppBadge?.()}catch(_){}
 }
-async function lockSession(message){loginMessage=message;clearWorkspace();login();try{await A.signOut(auth)}catch(_){}}
+async function lockSession(message,closeRemote=false){
+ if(locking)return;locking=true;const handle=sessionHandle; loginMessage=message;clearWorkspace();login();
+ if(closeRemote&&handle){
+  try{await Promise.race([runTransaction(db,async tx=>{const s=await tx.get(handle.ref);if(s.exists()&&s.data().sessionId===handle.id&&s.data().authTime===handle.time&&!s.data().closed)tx.update(handle.ref,{closed:true})}),new Promise((_,reject)=>setTimeout(()=>reject(Error('timeout')),2500))]);}catch(_){loginMessage='Signed out locally. Server logout could not be confirmed.';login();}
+ }
+ try{await A.signOut(auth)}catch(_){}finally{locking=false;}
+}
 A.onAuthStateChanged(auth,async u=>{
  clearWorkspace();const attempt=epoch;
  if(!u)return login();
@@ -177,17 +184,18 @@ A.onAuthStateChanged(auth,async u=>{
    tx.set(session,{authTime,sessionId});
   });
   if(!current())return;
+  sessionHandle={ref:session,id:sessionId,time:authTime};
   view='dash';q='';flt='All';calC='all';day=T();
   const revoked=()=>{if(current())void lockSession('Your account has signed in elsewhere or access has been disabled. Sign in again.')};
   let confirmed=false;
   unsubs.push(onSnapshot(session,{includeMetadataChanges:true},s=>{
    if(!current()||s.metadata.fromCache||s.metadata.hasPendingWrites)return;
-   if(!s.exists()||s.data().sessionId!==sessionId||s.data().authTime!==authTime)return revoked();
+   if(!s.exists()||s.data().sessionId!==sessionId||s.data().authTime!==authTime||s.data().closed===true)return revoked();
    if(confirmed)return;confirmed=true;user=u;
    const subscribe=(name,assign)=>onSnapshot(collection(db,'users',u.uid,name),{includeMetadataChanges:true},snap=>{
-    if(!current()||snap.metadata.fromCache)return;assign(snap.docs.map(d=>({id:d.id,...d.data()})));paint();
+    if(!current()||snap.metadata.fromCache||snap.metadata.hasPendingWrites)return;assign(snap.docs.map(d=>({...d.data(),id:d.id})));paint();
    },revoked);
-   unsubs.push(onSnapshot(profile,{includeMetadataChanges:true},s=>{if(current()&&!s.metadata.fromCache&&(!s.exists()||s.data().disabled===true))revoked()},revoked));
+   unsubs.push(onSnapshot(profile,{includeMetadataChanges:true},s=>{if(current()&&!s.metadata.fromCache&&(!s.exists()||(s.data().disabled===true||(s.data().revokedAt?.toMillis?.()||0)>=authTime*1000)))revoked()},revoked));
    unsubs.push(subscribe('clients',v=>clients=v),subscribe('posts',v=>posts=v),subscribe('plans',v=>plans=v));
    render();
   },revoked));

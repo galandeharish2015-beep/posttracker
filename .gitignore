@@ -10,3 +10,14 @@ _site/
 dist/
 node_modules/
 .env
+
+/hosting-public/
+**/.env*
+!**/.env.example
+*.pem
+*.key
+*.p12
+*serviceAccount*.json
+*service-account*.json
+*.log
+*.zip
