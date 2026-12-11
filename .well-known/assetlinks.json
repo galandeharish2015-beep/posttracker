@@ -1,8 +1,26 @@
-[{
- "relation": ["delegate_permission/common.handle_all_urls"],
- "target": {
-  "namespace": "android_app",
-  "package_name": "com.yourname.posttracker",
-  "sha256_cert_fingerprints": ["REPLACE_WITH_YOUR_APP_SIGNING_SHA256_FINGERPRINT"]
- }
-}]
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.posttracker.app",
+      "sha256_cert_fingerprints": [
+        "C4:64:62:D5:49:09:77:C9:67:B6:29:93:FE:CF:E1:E5:1B:72:33:77:20:AB:0E:A4:84:AF:0C:73:E8:51:6F:6A"
+      ]
+    }
+  },
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.posttracker.app.admin",
+      "sha256_cert_fingerprints": [
+        "C4:64:62:D5:49:09:77:C9:67:B6:29:93:FE:CF:E1:E5:1B:72:33:77:20:AB:0E:A4:84:AF:0C:73:E8:51:6F:6A"
+      ]
+    }
+  }
+]
