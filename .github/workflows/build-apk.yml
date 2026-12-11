@@ -49,46 +49,85 @@ jobs:
         shell: bash
         run: |
           if [[ -z "$APP_URL" ]]; then
-            APP_URL="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}"
+            APP_URL="https://posttracker-6897a.web.app"
           fi
+
           APP_URL="${APP_URL%/}"
-          [[ "$APP_URL" =~ ^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~-]+)*$ ]] || { echo 'Set a valid HTTPS APP_URL without query or fragment'; exit 1; }
+
+          if [[ "$APP_URL" != "https://posttracker-6897a.web.app" ]]; then
+            echo "::error::Incorrect Firebase Hosting URL"
+            exit 1
+          fi
+
           echo "APP_URL=$APP_URL" >> "$GITHUB_ENV"
 
-      - name: Configure signing
+      - name: Configure permanent signing
         shell: bash
         run: |
-          if [[ -n "$KEYSTORE_B64" ]]; then
-            [[ -n "$KEYSTORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]] || { echo 'Missing signing secrets'; exit 1; }
-            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/posttracker.jks"
-            echo "KEYSTORE_PATH=$RUNNER_TEMP/posttracker.jks" >> "$GITHUB_ENV"
-            echo 'BUILD_TYPE=Release' >> "$GITHUB_ENV"
-          else
-            echo 'BUILD_TYPE=Debug' >> "$GITHUB_ENV"
-            echo '::warning::Debug APKs are for testing only. Configure a permanent signing key for updates.'
+          if [[ -z "$KEYSTORE_B64" || -z "$KEYSTORE_PASSWORD" || -z "$KEY_ALIAS" || -z "$KEY_PASSWORD" ]]; then
+            echo "::error::Missing Android signing secrets"
+            exit 1
           fi
+
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/posttracker.jks"
+
+          echo "KEYSTORE_PATH=$RUNNER_TEMP/posttracker.jks" >> "$GITHUB_ENV"
+          echo "BUILD_TYPE=Release" >> "$GITHUB_ENV"
+
+          echo "Permanent APK signing configured"
 
       - name: Build both Android apps
         working-directory: android
-        run: gradle --no-daemon "assembleClient${BUILD_TYPE}" "assembleAdmin${BUILD_TYPE}"
+        run: |
+          gradle --no-daemon assembleClientRelease assembleAdminRelease
 
       - name: Collect APKs
         shell: bash
         run: |
           mkdir -p dist
-          kind="${BUILD_TYPE,,}"
-          cp "android/app/build/outputs/apk/client/$kind/app-client-$kind.apk" dist/PostTracker-user.apk
-          cp "android/app/build/outputs/apk/admin/$kind/app-admin-$kind.apk" dist/PostTracker-admin.apk
+
+          cp "android/app/build/outputs/apk/client/release/app-client-release.apk" dist/PostTracker-user.apk
+
+          cp "android/app/build/outputs/apk/admin/release/app-admin-release.apk" dist/PostTracker-admin.apk
+
           sha256sum dist/*.apk > dist/SHA256SUMS.txt
+
+      - name: Verify APK signing
+        shell: bash
+        run: |
+          SDK_PATH="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          APKSIGNER="$SDK_PATH/build-tools/35.0.0/apksigner"
+
+          EXPECTED="c46462d5490977c967b62993fecfe1e51b72337720ab0ea484af0c73e8516f6a"
+
+          for APK in dist/*.apk; do
+            "$APKSIGNER" verify "$APK"
+
+            ACTUAL=$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr '[:upper:]' '[:lower:]')
+
+            if [[ "$ACTUAL" != "$EXPECTED" ]]; then
+              echo "::error::Signing certificate mismatch for $APK"
+              exit 1
+            fi
+
+            echo "Signing verified: $APK"
+          done
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: PostTracker-APKs
+          name: PostTracker-V3.4-APKs
           path: dist/
+          if-no-files-found: error
 
-      - name: Publish test release
+      - name: Publish V3.4 test release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v3.1-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}" dist/* --title "PostTracker V3.1 build ${GITHUB_RUN_NUMBER}" --prerelease --notes "${BUILD_TYPE} build. Web address: ${APP_URL}. Google Login and Firestore require configuration before use."
+          gh release create \
+            "v3.4-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}" \
+            dist/* \
+            --target "$GITHUB_SHA" \
+            --title "PostTracker V3.4 Secure Edition - Build ${GITHUB_RUN_NUMBER}" \
+            --prerelease \
+            --notes "Signed Release build. Web address: ${APP_URL}. Full Screen TWA and V3.4 Secure Login Update. Pending final device and security testing."
