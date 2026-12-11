@@ -31,6 +31,12 @@ Original PostTracker web UI and functionality are retained. Added GitHub Pages *
 
 ## 4. Production hosting
 GitHub Pages is for this test workflow, not commercial SaaS hosting. For real rollout, use Firebase Hosting (see SETUP.md) and set APP_URL to the Firebase HTTPS address. Redeploy only web files; the web launcher updates with the hosted content. The original `apk/APK-BUILD.md` describes a separate verified TWA path if a full-screen experience is required. A verified TWA needs Digital Asset Links at the domain root, not a GitHub Pages repo subdirectory. The included APK workflow deliberately uses browser Custom Tabs to avoid assuming domain verification.
+## Deployment Update V3.2
+
+- Firebase configuration completed.
+- Super Admin configured.
+- GitHub Pages deployment: main branch / (root).
+- Firebase Firestore security rules configured.
 
 ## Verification status
 The original ZIP was extracted and the new files were statically inspected. GitHub Actions/Android compilation, Firebase authentication, database rules and on-device login must be tested in the actual repository/project. No remote deployment has been performed.

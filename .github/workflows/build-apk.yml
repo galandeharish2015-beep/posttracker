@@ -1,26 +1,50 @@
 name: Build APKs
+
 on:
   workflow_dispatch:
+
 permissions:
   contents: write
+
 jobs:
   android:
     runs-on: ubuntu-latest
+
     env:
       APP_URL: ${{ vars.APP_URL }}
       KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '12266719'
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          accept-android-sdk-licenses: 'true'
+
+      - name: Verify Android SDK
+        shell: bash
+        run: |
+          sdkmanager --version
+          echo "Android SDK setup completed"
+
       - name: Set website address
         shell: bash
         run: |
@@ -30,8 +54,7 @@ jobs:
           APP_URL="${APP_URL%/}"
           [[ "$APP_URL" =~ ^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~-]+)*$ ]] || { echo 'Set a valid HTTPS APP_URL without query or fragment'; exit 1; }
           echo "APP_URL=$APP_URL" >> "$GITHUB_ENV"
-      - name: Install Android SDK platform
-        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+
       - name: Configure signing
         shell: bash
         run: |
@@ -44,9 +67,11 @@ jobs:
             echo 'BUILD_TYPE=Debug' >> "$GITHUB_ENV"
             echo '::warning::Debug APKs are for testing only. Configure a permanent signing key for updates.'
           fi
+
       - name: Build both Android apps
         working-directory: android
         run: gradle --no-daemon "assembleClient${BUILD_TYPE}" "assembleAdmin${BUILD_TYPE}"
+
       - name: Collect APKs
         shell: bash
         run: |
@@ -55,10 +80,13 @@ jobs:
           cp "android/app/build/outputs/apk/client/$kind/app-client-$kind.apk" dist/PostTracker-user.apk
           cp "android/app/build/outputs/apk/admin/$kind/app-admin-$kind.apk" dist/PostTracker-admin.apk
           sha256sum dist/*.apk > dist/SHA256SUMS.txt
-      - uses: actions/upload-artifact@v4
+
+      - name: Upload APK Artifacts
+        uses: actions/upload-artifact@v4
         with:
           name: PostTracker-APKs
           path: dist/
+
       - name: Publish test release
         env:
           GH_TOKEN: ${{ github.token }}
