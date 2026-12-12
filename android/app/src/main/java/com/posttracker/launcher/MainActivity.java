@@ -54,6 +54,20 @@ public class MainActivity extends Activity {
             : ("/".equals(path) || "/index.html".equals(path));
     }
 
+    // Only canonical Instagram profile URLs may leave the client WebView.
+    private boolean openInstagram(Uri uri) {
+        if (admin || uri == null || !"https".equals(uri.getScheme())
+            || !"www.instagram.com".equals(uri.getHost()) || uri.getUserInfo() != null
+            || uri.getPort() != -1 || uri.getQuery() != null || uri.getFragment() != null
+            || uri.getEncodedPath() == null || !uri.getEncodedPath().matches("/[A-Za-z0-9_.]{1,30}/")) return false;
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE));
+        } catch (Exception e) {
+            Toast.makeText(this, "No app available to open Instagram.", Toast.LENGTH_LONG).show();
+        }
+        return true;
+    }
+
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         admin = getPackageName().endsWith(".admin");
@@ -85,15 +99,19 @@ public class MainActivity extends Activity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setSupportMultipleWindows(false);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
-        settings.setUserAgentString(settings.getUserAgentString() + " PostTrackerNative/3.5");
+        settings.setUserAgentString(settings.getUserAgentString() + " PostTrackerNative/3.8");
         WebView.setWebContentsDebuggingEnabled(false);
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
-                return request.isForMainFrame() && !allowedPage(request.getUrl());
+                if (!request.isForMainFrame()) return false;
+                if (request.hasGesture() && openInstagram(request.getUrl())) return true;
+                return !allowedPage(request.getUrl());
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v, String url) {
-                return !allowedPage(Uri.parse(url));
+                Uri uri = Uri.parse(url);
+                if (openInstagram(uri)) return true;
+                return !allowedPage(uri);
             }
             @Override public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) {
                 if (loginSignal != null) { loginSignal.cancel(); loginSignal = null; }

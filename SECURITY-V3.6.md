@@ -1,3 +1,7 @@
+> **Current release:** [UPDATE-V3.8.md](UPDATE-V3.8.md) covers multi-platform selection and current deployment.
+
+> **Historical documentation:** V3.7 supersedes the old login, monthly targets, Android launcher and deployment details below. Follow [UPDATE-V3.7.md](UPDATE-V3.7.md) for the current update, tests and deployment.
+
 # PostTracker V3.6 — candidate security patch (not production certified)
 
 Based on source ZIP commit a88de7d. Copy only patch files over the matching paths in a current local clone. Back up existing source outside the repo. Existing data, package IDs, signing, Firebase config and Android source are unchanged. No new backend or billing upgrade required for this patch.

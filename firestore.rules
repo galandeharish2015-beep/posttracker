@@ -22,8 +22,7 @@ service cloud.firestore {
         && get(sessionPath(uid, kind)).data.get('closed', false) == false;
     }
     function active(uid) {
-      return owner(uid) && enabled(uid) && authAfter(get(profilePath(uid)).data)
-        && sessionActive(uid, 'activeSessions');
+      return owner(uid) && enabled(uid) && authAfter(get(profilePath(uid)).data);
     }
     function adminActive() {
       return adminIdentity() && sessionActive(request.auth.uid, 'adminSessions')
@@ -60,14 +59,18 @@ service cloud.firestore {
         && numberIn(x.get('Post',1),1,365) && numberIn(x.get('Reel',1),1,365) && numberIn(x.get('Story',1),1,365);
     }
     function validClient(d) {
-      return d.keys().hasOnly(['name','platform','mode','days','weekdays','notes','deleted','paused','start','targets','intervals'])
+      return d.keys().hasOnly(['name','platform','platforms','mode','days','weekdays','notes','deleted','paused','start','targets','intervals','instagramUrl'])
         && boundedText(d.name,300) && d.name.size() > 0
         && d.platform in ['Instagram','Facebook','YouTube','LinkedIn','Other']
+        && (!('platforms' in d) || (d.platforms is list && d.platforms.size() >= 1 && d.platforms.size() <= 5
+          && d.platforms.hasOnly(['Instagram','Facebook','YouTube','LinkedIn','Other'])
+          && d.platforms.toSet().size() == d.platforms.size() && d.platforms[0] == d.platform))
         && d.get('mode','days') in ['days','weekdays'] && numberIn(d.get('days',1),1,60)
         && d.get('weekdays',[]) is list && d.get('weekdays',[]).size() <= 7
         && d.get('weekdays',[]).hasOnly([0,1,2,3,4,5,6])
         && (d.get('mode','days') != 'weekdays' || d.get('weekdays',[]).size() > 0)
         && boundedText(d.get('notes',''),10000) && d.get('deleted',false) is bool && d.get('paused',false) is bool
+        && (d.get('instagramUrl','') == '' || (boundedText(d.instagramUrl,100) && d.instagramUrl.matches('https://www[.]instagram[.]com/[A-Za-z0-9_.]{1,30}/')))
         && (!('start' in d) || dateText(d.start)) && targets(d.get('targets',{})) && intervals(d.get('intervals',{}));
     }
     function validPost(d) {
@@ -94,15 +97,8 @@ service cloud.firestore {
           || (col == 'posts' && validPost(request.resource.data)) || (col == 'plans' && validPlan(request.resource.data)));
       }
     }
-    match /activeSessions/{uid} {
-      function canOpen() {
-        return owner(uid) && validSession() && existsAfter(profilePath(uid))
-          && getAfter(profilePath(uid)).data.get('disabled',false) == false && authAfter(getAfter(profilePath(uid)).data);
-      }
-      allow get: if owner(uid);
-      allow create: if canOpen();
-      allow update: if (canOpen() && request.resource.data.authTime > resource.data.authTime) || (owner(uid) && closeSession());
-    }
+    // Legacy single-device user session documents are no longer used.
+    match /activeSessions/{uid} { allow read, write: if false; }
     match /adminSessions/{uid} {
       function canOpen() {
         return owner(uid) && adminIdentity() && validSession()

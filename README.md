@@ -1,3 +1,7 @@
+> **Current release:** [UPDATE-V3.8.md](UPDATE-V3.8.md) covers multi-platform selection and current deployment.
+
+> **Historical documentation:** V3.7 supersedes the old login, monthly targets, Android launcher and deployment details below. Follow [UPDATE-V3.7.md](UPDATE-V3.7.md) for the current update, tests and deployment.
+
 # PostTracker V3.1 — RozMate-style deployment
 
 Original PostTracker web UI and functionality are retained. Added GitHub Pages **test** deployment and GitHub Actions Android launcher builds. No actual Firebase credentials are bundled. This package is source code, not an already built APK.

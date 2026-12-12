@@ -1,3 +1,7 @@
+> **Current release:** [UPDATE-V3.8.md](UPDATE-V3.8.md) covers multi-platform selection and current deployment.
+
+> **Historical documentation:** V3.7 supersedes the old login, monthly targets, Android launcher and deployment details below. Follow [UPDATE-V3.7.md](UPDATE-V3.7.md) for the current update, tests and deployment.
+
 # PostTracker Universal  (V3.1)
 Each Google account owns its own clients, posts and plans. No demo data. The admin page lists account profiles and can disable or enable accounts; Firestore rules do not give admin access to users' private records. Firebase project owners with console access are outside these app-level rules.
 
